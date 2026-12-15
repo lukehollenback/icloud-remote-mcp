@@ -50,11 +50,16 @@ fi
 if ! su-exec "$RUN_UID:$RUN_GID" sh -c 'f="$1/.write-test"; : > "$f" && rm -f "$f"' _ "$DATA_DIR" 2>/dev/null; then
   cat >&2 <<EOF
 ERROR: uid $RUN_UID (gid $RUN_GID, from $how) can't write to $DATA_DIR.
+On Synology, folder ACLs decide who can write, not Linux ownership. An account
+that writes only through a group (for example administrators) loses that group
+here, because the container runs with just one group.
 Fix one of these, then restart:
-  - Set PUID and PGID in .env to your NAS user and group. On Synology, run
-    'id' over SSH; it's often uid 1026 and gid 100 (users).
-  - Or delete the data folder and create it again in File Station (or with
-    mkdir) as your NAS user, so it's owned by an account that can write to it.
+  - Set PUID and PGID in .env to a user and a group that the folder's ACL allows
+    to write. Run 'id <user>' over SSH for the numbers. A non-admin user plus a
+    group with its own Read & Write entry is the safest choice.
+  - Or give the account that owns the folder its own Read & Write entry on it
+    (File Station > Properties > Permission > Create).
+  - Not on Synology? Recreate the folder as a user that can write to it.
 EOF
   exit 1
 fi
