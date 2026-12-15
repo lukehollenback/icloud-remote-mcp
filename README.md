@@ -9,7 +9,7 @@ The compose file runs two containers:
   - **[mcp-auth-proxy](https://github.com/sigbit/mcp-auth-proxy)**: an OAuth 2.1 sign-in gate. It serves icloud-mcp over streamable HTTP at `/mcp` and answers only requests that carry a token it issued.
 - **cloudflared** (Cloudflare's official image), which connects a Cloudflare Tunnel. That gives the server a public HTTPS address without opening ports on your router. Cloud-hosted MCP clients such as claude.ai need a public address, so a VPN or LAN address won't work.
 
-cloudflared stays in its own container so it updates on its own schedule, straight from Cloudflare, and this repo's image stays single-purpose. If you'd rather use Tailscale Funnel or a reverse proxy, delete the `cloudflared` service and point yours at `icloud:8080`.
+cloudflared stays in its own container so it updates on its own schedule, straight from Cloudflare, and this repo's image stays single-purpose. If you'd rather use Tailscale Funnel or a reverse proxy, delete the `cloudflared` service and point yours at `icloud-mcp:8080`.
 
 ```
 Claude ──HTTPS──► Cloudflare ──tunnel──► cloudflared ──HTTP──► mcp-auth-proxy ──stdio──► icloud-mcp ──► iCloud
@@ -66,7 +66,7 @@ Create `data/` yourself, as your own NAS user (in File Station on Synology). The
 
 In the Cloudflare dashboard, go to **Networking → Tunnels → Create tunnel → Docker**. Copy the token into `.env` as `CLOUDFLARE_TUNNEL_TOKEN`.
 
-Add a public hostname such as `icloud.example.com` with service **HTTP** and URL **`icloud:8080`** (the compose service name, not localhost). Set `EXTERNAL_URL` in `.env` to `https://icloud.example.com`.
+Add a public hostname such as `icloud.example.com` with service **HTTP** and URL **`icloud-mcp:8080`** (the compose service name, not localhost). Set `EXTERNAL_URL` in `.env` to `https://icloud.example.com`.
 
 > [!NOTE]
 > Cloudflare might not let you add a public hostname until the container has connected to the tunnel once. If so, fill in `EXTERNAL_URL` with the hostname you plan to use, start the project, then add the hostname.
@@ -79,7 +79,7 @@ Give this project its own tunnel even if you already run one for something else.
 
 ```bash
 docker compose up -d
-docker compose logs -f icloud
+docker compose logs -f icloud-mcp
 ```
 
 **Synology Container Manager:** go to **Project → Create**, set the path to your folder, use the existing `docker-compose.yml`, then click through to **Done**.
@@ -233,7 +233,7 @@ That publishes the image for amd64 and arm64. Change the version in `docker-comp
 ## Good to know
 
 - **Leave `ICLOUD_MCP_CONFIRM_EFFECTS` off.** mcp-auth-proxy doesn't relay icloud-mcp's confirmation prompts, so any other value makes guarded tools fail.
-- **One Apple Account per container.** For a second account, copy the `icloud` service with its own `container_name`, `env_file` and `data` folder, and add another public hostname for it on the same tunnel.
+- **One Apple Account per container.** For a second account, copy the `icloud-mcp` service with its own `container_name`, `env_file` and `data` folder, and add another public hostname for it on the same tunnel.
 - **The tool list is fixed at start.** mcp-auth-proxy reads icloud-mcp's tools once. Changes to permissions need a container restart and a new Claude chat.
 - **iCloud custom domains:** log in with your @icloud.com address (`ICLOUD_MAIL_ADDRESS`) and set `ICLOUD_MAIL_FROM` to send as the custom address.
 

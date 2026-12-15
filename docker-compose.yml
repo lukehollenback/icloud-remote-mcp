@@ -6,7 +6,7 @@
 #                NAS user: the servers run as whoever owns it (or PUID/PGID).
 
 services:
-  icloud:
+  icloud-mcp:
     image: ghcr.io/lukehollenback/icloud-remote-mcp:0.1.0
     container_name: icloud-remote-mcp
     restart: unless-stopped
@@ -39,4 +39,4 @@ services:
     pids_limit: 200
     mem_limit: 256m
     depends_on:
-      - icloud
+      - icloud-mcp
