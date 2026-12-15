@@ -2,7 +2,9 @@ name: Publish image
 
 # main  -> ghcr.io/<owner>/icloud-remote-mcp:edge (+ sha tag)
 # v1.2.3 tag -> :1.2.3, :1.2, :latest
-# pull requests -> build only, nothing pushed
+# pull requests -> build and test only, nothing pushed
+#
+# Actions are pinned to commit SHAs (version in the comment). Dependabot keeps them current.
 on:
   push:
     branches: [main]
@@ -12,21 +14,98 @@ on:
 
 permissions:
   contents: read
-  packages: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build:
+  test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
-      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
-      - uses: docker/setup-buildx-action@v4
+      - name: Build image (amd64)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          load: true
+          tags: icloud-remote-mcp:test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Start container with the compose file's hardening
+        run: |
+          # A data folder owned by someone else, like a NAS user's folder
+          mkdir data
+          PASSWORD="$(openssl rand -hex 32)"
+          echo "::add-mask::$PASSWORD"
+          echo "SMOKE_PASSWORD=$PASSWORD" >> "$GITHUB_ENV"
+          docker run -d --name smoke -p 127.0.0.1:8080:8080 \
+            --read-only --tmpfs /tmp \
+            --cap-drop ALL --cap-add CHOWN --cap-add SETUID --cap-add SETGID \
+            --security-opt no-new-privileges:true --pids-limit 200 --memory 512m \
+            -v "$PWD/data:/data" \
+            -e EXTERNAL_URL=http://127.0.0.1:8080 \
+            -e PASSWORD="$PASSWORD" \
+            -e ICLOUD_EMAIL=smoke@example.com \
+            -e ICLOUD_PASSWORD=abcd-efgh-ijkl-mnop \
+            -e ICLOUD_MCP_DEFAULT_TZ=America/Denver \
+            icloud-remote-mcp:test
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8080/.well-known/oauth-authorization-server >/dev/null; then
+              echo "up after ${i}s"; exit 0
+            fi
+            sleep 1
+          done
+          docker logs smoke
+          exit 1
+
+      - name: End-to-end sign-in and MCP test
+        run: python3 tests/smoke_test.py http://127.0.0.1:8080 "$SMOKE_PASSWORD"
+
+      - name: Check users and file permissions
+        run: |
+          set -eux
+          # No process runs as root, except tini (PID 1), which only forwards signals
+          docker exec smoke ps -o pid,user,args
+          test -z "$(docker exec smoke ps -o pid=,user=,args= | awk '$1 != 1 && $2 != "app" && $2 != "10001" && $3 !~ /^ps/')"
+          # Keys and tokens belong to the app user and are private
+          docker exec smoke sh -c 'ls -lan /data'
+          test "$(docker exec smoke stat -c %u /data)" = 10001
+          test -z "$(docker exec smoke find /data -type f ! -perm 600)"
+          test -n "$(docker exec smoke find /data -type f)"
+          # Secrets never appear in the logs
+          if docker logs smoke 2>&1 | grep -q -F -e "$SMOKE_PASSWORD" -e abcd-efgh-ijkl-mnop; then
+            echo "A secret was written to the logs"; exit 1
+          fi
+
+      - name: Container logs
+        if: always()
+        run: docker logs smoke 2>&1 | tail -100 || true
+
+  publish:
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - name: Log in to ghcr.io
-        if: github.event_name != 'pull_request'
-        uses: docker/login-action@v4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -34,7 +113,7 @@ jobs:
 
       - name: Image tags
         id: meta
-        uses: docker/metadata-action@v6
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ghcr.io/${{ github.repository }}
           tags: |
@@ -45,12 +124,14 @@ jobs:
             type=sha
 
       - name: Build and push
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64
-          push: ${{ github.event_name != 'pull_request' }}
+          push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          provenance: mode=max
+          sbom: true
           cache-from: type=gha
           cache-to: type=gha,mode=max
