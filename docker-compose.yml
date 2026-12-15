@@ -7,7 +7,7 @@
 
 services:
   icloud:
-    image: ghcr.io/lukehollenback/icloud-remote-mcp:0.1.1
+    image: ghcr.io/lukehollenback/icloud-remote-mcp:0.1.2
     container_name: icloud-remote-mcp
     restart: unless-stopped
     env_file: .env
