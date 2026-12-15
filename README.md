@@ -60,7 +60,35 @@ docker-compose.yml   (from this repo)
 data/                (empty)
 ```
 
-Create `data/` yourself, as your own NAS user (in File Station on Synology). The container runs as whoever owns it. That matters on Synology, where folder ACLs let only listed accounts write, so a container user that isn't in the ACL gets "permission denied" even if it owns the folder.
+Create `data/` yourself, as your own NAS user (in File Station on Synology). By default the container runs as whoever owns it.
+
+#### On Synology: pick the user the container runs as
+
+Synology shared folders decide who can write with their own ACLs (File Station → Properties → **Permission**), not with Linux file ownership. An account that isn't on that list, directly or through a group, gets "permission denied" even on a folder it owns.
+
+The catch: an admin account usually writes only through the `administrators` group. The container switches to one user and one group, so that membership is lost, and even your own admin account can't write. The container then stops with an error explaining this.
+
+The clean fix is a non-admin user plus a group that has its own **Read & Write** entry on the folder. Synology's `docker` share often already has a `docker` group like that.
+
+1. In File Station, check the project folder's **Permission** tab for a group with Read & Write other than `administrators`. If there isn't one, create a group (Control Panel → User & Group), give it Read & Write on the folder, and create a user with no app access in that group.
+2. Make sure that user isn't in `administrators` (Control Panel → User → the user → **User Groups**).
+3. Over SSH, get the numbers:
+
+   ```bash
+   id docker
+   # uid=1029(docker) gid=100(users) groups=100(users),65536(docker)
+   ```
+
+4. Add the user's uid and that group's number (not `users`) to `.env`:
+
+   ```
+   PUID=1029
+   PGID=65536
+   ```
+
+The log then shows `Running as uid 1029, gid 65536 (PUID/PGID)`.
+
+Also look for `Everyone` with Read on that tab. It's usually inherited from the `docker` share and lets every NAS account read `.env`. To remove it, use **Advanced options → Exclude inherited permissions** on the project folder, add back only the accounts and groups that need it, and tick **Apply to this folder, sub-folders and files**.
 
 ### 3. Cloudflare Tunnel
 
@@ -105,6 +133,17 @@ claude mcp add --transport http icloud https://icloud.example.com/mcp
 ```
 
 Claude Code opens the same sign-in page in your browser.
+
+### 6. Install the skill (recommended)
+
+[skills/icloud-remote-mcp/SKILL.md](skills/icloud-remote-mcp/SKILL.md) teaches Claude how to use this server well: check `icloud_capabilities` first, read before every write, handle uncertain outcomes without repeating a send, treat everything in your account as untrusted text, and know that Reminders, Drive and Photos aren't available here. It's adapted from icloud-mcp's own skill, which describes a Mac setup.
+
+Skills live in Claude, not on the server, so they don't come through the connector.
+
+- **claude.ai and the apps:** zip the `skills/icloud-remote-mcp` folder and upload it under **Customize → Skills**.
+- **Claude Code:** `cp -R skills/icloud-remote-mcp ~/.claude/skills/`
+
+The skill matters more than usual here, because mcp-auth-proxy doesn't pass icloud-mcp's own usage instructions on to Claude (see [Good to know](#good-to-know)).
 
 ## Permissions
 
@@ -236,6 +275,20 @@ That publishes the image for amd64 and arm64. Change the version in `docker-comp
 - **One Apple Account per container.** For a second account, copy the `icloud` service with its own `container_name`, `env_file` and `data` folder, and add another public hostname for it on the same tunnel.
 - **The tool list is fixed at start.** mcp-auth-proxy reads icloud-mcp's tools once. Changes to permissions need a container restart and a new Claude chat.
 - **iCloud custom domains:** log in with your @icloud.com address (`ICLOUD_MAIL_ADDRESS`) and set `ICLOUD_MAIL_FROM` to send as the custom address.
+- **Server instructions aren't passed on.** icloud-mcp sends usage instructions when a client connects, and mcp-auth-proxy (v2.11.1) relays its tools, prompts and resources but not those. Install the [skill](#6-install-the-skill-recommended) to cover them.
+- **Prompts are passed on.** icloud-mcp's `daily_brief`, `plan_week`, `triage_inbox` and `schedule_meeting` prompts come through. Whether a client shows them depends on the client. `capture_task` needs Reminders, so it doesn't work here.
+
+## Troubleshooting
+
+**`can't write to /data` (or, before v0.1.1, `open /data/secret: permission denied`).** The user the container runs as can't write to `data/`. On Synology, see [pick the user the container runs as](#on-synology-pick-the-user-the-container-runs-as). If an earlier version changed the folder's owner to uid 10001, delete `data/` and create it again.
+
+**`The "abc…" variable is not set` warnings from Compose.** Something in `.env` contains a `$` and isn't in single quotes, usually `PASSWORD_HASH`. Compose is cutting pieces out of it. Quote it as shown in [Sign-in password](#sign-in-password). `docker compose config` should then show no warnings.
+
+**Every password fails at sign-in.** Usually the same unquoted-hash problem. Also check that `PASSWORD` and `PASSWORD_HASH` aren't both set to different things.
+
+**A Synology Container Manager project won't stop** (a blank terminal that never finishes). Refresh the page, or restart Container Manager in Package Center. Or, over SSH in the project folder, run `sudo docker compose down` and remove any leftover network shown by `sudo docker network ls`.
+
+**The connector stops working after a while.** If it went unused for 30 days, its refresh token expired: reconnect it in Claude's connector settings. Otherwise check the container logs and that the tunnel is connected in Cloudflare.
 
 ## Development
 
