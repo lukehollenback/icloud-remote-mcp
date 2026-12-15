@@ -1,0 +1,25 @@
+# icloud-remote-mcp + Cloudflare Tunnel
+#
+# Folder layout next to this file:
+#   .env      <- copy of .env.example, filled in
+#   data/     <- OAuth clients, tokens and signing keys (create empty)
+
+services:
+  icloud:
+    image: ghcr.io/lukehollenback/icloud-remote-mcp:0.1.0
+    container_name: icloud-remote-mcp
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data:/data
+    # No ports published: only cloudflared can reach it, over the internal Docker network.
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: icloud-cloudflared
+    restart: unless-stopped
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on:
+      - icloud

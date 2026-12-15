@@ -1,0 +1,167 @@
+# icloud-remote-mcp
+
+Give Claude (web, mobile, scheduled tasks) and other MCP clients access to your iCloud Calendar, Mail and Contacts, from a container on your own NAS or server. No Mac has to be running.
+
+One container runs:
+
+- **[icloud-mcp](https://github.com/ThomasCrouzet/icloud-mcp)**: an MCP server for iCloud Calendar (CalDAV), Contacts (CardDAV) and Mail (IMAP and SMTP). Read-only by default, with a separate permission for each kind of change.
+- **[mcp-auth-proxy](https://github.com/sigbit/mcp-auth-proxy)**: an OAuth 2.1 sign-in gate. It serves icloud-mcp over streamable HTTP at `/mcp` and answers only requests that carry a token it issued.
+
+Pair it with a Cloudflare Tunnel (included in the compose file) to give it a public HTTPS address without opening ports on your router. Cloud-hosted MCP clients such as claude.ai need a public address. A VPN or LAN address won't work.
+
+```
+Claude ──HTTPS──► Cloudflare Tunnel ──► mcp-auth-proxy ──stdio──► icloud-mcp ──► iCloud (CalDAV, IMAP, SMTP)
+```
+
+## Requirements
+
+- An Apple Account with two-factor authentication, and an [app-specific password](https://support.apple.com/en-us/102654)
+- Docker with Compose, on an always-on machine (Synology Plus models, other NAS boxes, a home server or a VPS). Images are built for `amd64` and `arm64`.
+- A domain on Cloudflare (free plan) for the tunnel. Tailscale Funnel or a reverse proxy also work.
+
+Reminders, iCloud Drive and Photos need a Mac, so this container can't offer them.
+
+## How sign-in works
+
+The tunnel secures the connection, not who can use it. Your server's address is public, and anyone can reach it. mcp-auth-proxy decides who gets in:
+
+1. Claude finds the sign-in endpoints at `/.well-known/oauth-authorization-server` and registers itself as a client.
+2. You're sent to the sign-in page in your browser. You enter `PASSWORD` and approve the connection.
+3. Claude gets an access token (valid 24 hours) and a refresh token (valid 30 days, replaced on each use). As long as the connector is used at least once a month, it stays signed in.
+4. Every request to `/mcp` without a valid token gets 401 Unauthorized.
+
+Tokens, registered clients and the signing keys live in `data/`. Delete that folder to sign out every client.
+
+## About the image
+
+Both tools are MIT-licensed, so the image bundles them, built from source at the versions pinned in the Dockerfile (`ICLOUD_MCP_VERSION`, `AUTH_PROXY_VERSION`). Their license files are in `/usr/share/licenses` inside the image. Nothing is downloaded at start.
+
+## Setup
+
+### 1. App-specific password
+
+At [account.apple.com](https://account.apple.com), go to **Sign-In and Security → App-Specific Passwords** and create one (for example "NAS MCP"). Revoking it later cuts off the container without touching anything else.
+
+### 2. Folders and settings
+
+Create a folder (for example `/volume1/docker/icloud` on Synology) containing:
+
+```
+docker-compose.yml   (from this repo)
+.env                 (copy of .env.example, filled in)
+data/                (empty)
+```
+
+### 3. Cloudflare Tunnel
+
+In the Cloudflare dashboard, go to **Networking → Tunnels → Create tunnel → Docker**. Copy the token into `.env` as `CLOUDFLARE_TUNNEL_TOKEN`.
+
+Add a public hostname such as `icloud.example.com` with service **HTTP** and URL **`icloud:8080`** (the compose service name, not localhost). Set `EXTERNAL_URL` in `.env` to `https://icloud.example.com`.
+
+> [!NOTE]
+> Cloudflare might not let you add a public hostname until the container has connected to the tunnel once. If so, fill in `EXTERNAL_URL` with the hostname you plan to use, start the project, then add the hostname.
+
+Give this project its own tunnel even if you already run one for something else. Tunnels are free, and a separate one lets you stop or rebuild each project on its own. Sharing a tunnel would mean joining both projects to one external Docker network.
+
+### 4. Start it
+
+**Command line:**
+
+```bash
+docker compose up -d
+docker compose logs -f icloud
+```
+
+**Synology Container Manager:** go to **Project → Create**, set the path to your folder, use the existing `docker-compose.yml`, then click through to **Done**.
+
+The logs should show `Starting server`. If icloud-mcp rejects a setting, it says which one and the container restarts. Fix `.env` and rebuild.
+
+### 5. Connect Claude
+
+claude.ai → **Customize → Connectors → + → Add custom connector**
+
+- URL: `https://icloud.example.com/mcp`
+- Leave the OAuth Client ID and secret blank. Claude registers itself.
+- Sign in with your `PASSWORD` and approve.
+
+The connector then works in claude.ai, the mobile apps and scheduled tasks. For scheduled tasks, set the read tools to "Always allow" so unattended runs don't stall.
+
+Check it with: "Call `icloud_capabilities`, then `list_calendars`." `readOnly` should be `true` on a first run.
+
+**Claude Code:**
+
+```bash
+claude mcp add --transport http icloud https://icloud.example.com/mcp
+```
+
+Claude Code opens the same sign-in page in your browser.
+
+## Permissions
+
+Reads are the default. Each change needs its own permission in `ICLOUD_MCP_PERMISSIONS`, and `ICLOUD_MCP_READ_ONLY=false`. A suggested path:
+
+| Step | `.env` | What Claude can do |
+|---|---|---|
+| 1 (default) | `ICLOUD_MCP_READ_ONLY=true` | Read calendars, and mail if enabled |
+| 2 | `ICLOUD_MCP_READ_ONLY=false`<br>`ICLOUD_MCP_PERMISSIONS=calendar.read,calendar.write,mail.read,mail.drafts`<br>`ICLOUD_MCP_DRAFTS_MAILBOX=Drafts` | Also create and edit events, and save mail drafts for you to send |
+| Later, if ever | add `mail.send` and `ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS=a@x.com,b@y.com` | Also send, only to listed addresses |
+
+The full list of 29 permissions is in icloud-mcp's [README](https://github.com/ThomasCrouzet/icloud-mcp#permissions). `ICLOUD_MCP_RESOURCE_SCOPES` limits which calendars and mailboxes are visible.
+
+## Configuration
+
+Set these in `.env`. icloud-mcp's full list is in its [.env.example](https://github.com/ThomasCrouzet/icloud-mcp/blob/main/.env.example), and mcp-auth-proxy's in its [configuration reference](https://github.com/sigbit/mcp-auth-proxy/blob/main/docs/docs/configuration.md). All of them can go in `.env`.
+
+| Variable | Default | Description |
+|---|---|---|
+| `EXTERNAL_URL` | (required) | Public HTTPS address, without `/mcp` |
+| `PASSWORD` | (required, or `PASSWORD_HASH`) | Password for the sign-in page |
+| `CLOUDFLARE_TUNNEL_TOKEN` | (required for the tunnel) | Cloudflare Tunnel token |
+| `ICLOUD_EMAIL` | (required) | Apple Account email |
+| `ICLOUD_PASSWORD` | (required) | App-specific password |
+| `ICLOUD_MCP_DEFAULT_TZ` | `UTC` | IANA time zone for dates without an offset |
+| `ICLOUD_MCP_ENABLE_MAIL` | `false` | Turn on Mail reads |
+| `ICLOUD_MAIL_ADDRESS` | unset | Your @icloud.com address; needed for Mail |
+| `ICLOUD_MAIL_FROM` | `ICLOUD_MAIL_ADDRESS` | Sender address, e.g. a custom-domain address |
+| `ICLOUD_MCP_ENABLE_CONTACTS` | `false` | Turn on Contacts reads |
+| `ICLOUD_MCP_READ_ONLY` | `true` | Set to `false` to allow the changes you list in permissions |
+| `ICLOUD_MCP_PERMISSIONS` | empty (reads only) | Comma-separated permissions |
+| `ICLOUD_MCP_RESOURCE_SCOPES` | unset | Calendars and mailboxes Claude may see |
+| `ICLOUD_MCP_CONFIRM_EFFECTS` | `off` | Keep `off` (see below) |
+| `CONSENT_TITLE`, `CONSENT_DESCRIPTION` | empty | Text on the sign-in approval page |
+
+After changing `.env`, recreate the container with `docker compose up -d`. In Container Manager, use **Project → Action → Build**. Then start a new chat, because Claude fixes its tool list when a chat starts.
+
+## Updating
+
+Releases are tagged (`v0.1.0`, …) and published as `ghcr.io/lukehollenback/icloud-remote-mcp:<version>`. To upgrade, change the version in `docker-compose.yml` and run `docker compose up -d`, or **Build** the project in Container Manager.
+
+Use version tags rather than `latest`. Container Manager often won't download a newer `latest`, but it always downloads a tag it hasn't seen.
+
+## Good to know
+
+- **Start read-only.** Anyone can email you, and an AI that reads mail can be steered by instructions hidden in a message. Mail read plus mail send is the classic way that turns into data leaving your account. Drafts are a safer middle step than send.
+- **The sign-in page has no lockout.** Use a long random `PASSWORD`. For more protection, put Cloudflare Access in front of the browser sign-in paths only, `/.auth/*` and `/.idp/auth*`. Leave `/mcp`, `/.well-known/*`, `/.idp/register` and `/.idp/token` open, because Claude's servers call them without a browser.
+- **Leave `ICLOUD_MCP_CONFIRM_EFFECTS` off.** mcp-auth-proxy doesn't relay icloud-mcp's confirmation prompts, so any other value makes guarded tools fail.
+- **One Apple Account per container.** For a second account, copy the `icloud` service with its own `container_name`, `env_file` and `data` folder, and add another public hostname for it on the same tunnel.
+- **The tool list is fixed at start.** mcp-auth-proxy reads icloud-mcp's tools once. Changes to permissions need a container restart and a new Claude chat.
+- **iCloud custom domains:** log in with your @icloud.com address (`ICLOUD_MAIL_ADDRESS`) and set `ICLOUD_MAIL_FROM` to send as the custom address.
+
+## Development
+
+```bash
+docker build -t icloud-remote-mcp:dev .
+```
+
+Pushing to `main` publishes `:edge`. Pushing a `v*` tag publishes `:<version>`, `:<major>.<minor>` and `:latest` for amd64 and arm64.
+
+## Credits
+
+- [icloud-mcp](https://github.com/ThomasCrouzet/icloud-mcp) by Thomas Crouzet. It does the actual iCloud work.
+- [mcp-auth-proxy](https://github.com/sigbit/mcp-auth-proxy) by SigBit Lab. It handles sign-in and HTTP.
+
+This project is not affiliated with Apple.
+
+## License
+
+MIT. See [LICENSE](LICENSE). The bundled tools are MIT-licensed by their authors; their license files ship in the image under `/usr/share/licenses`.
