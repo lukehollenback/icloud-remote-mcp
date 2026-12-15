@@ -2,7 +2,8 @@
 #
 # Folder layout next to this file:
 #   .env      <- copy of .env.example, filled in (chmod 600)
-#   data/     <- OAuth clients, tokens and signing keys (create empty)
+#   data/     <- OAuth clients, tokens and signing keys. Create it empty, as your
+#                NAS user: the servers run as whoever owns it (or PUID/PGID).
 
 services:
   icloud:
@@ -17,7 +18,7 @@ services:
     tmpfs:
       - /tmp
     cap_drop: [ALL]
-    # Only what the entrypoint needs to hand /data to the app user and drop root.
+    # Only what the entrypoint needs to pick a non-root user and switch to it.
     cap_add: [CHOWN, SETUID, SETGID]
     security_opt:
       - no-new-privileges:true

@@ -1,23 +1,64 @@
 #!/bin/sh
-# Starts mcp-auth-proxy, which runs icloud-mcp as its stdio backend.
+# Starts mcp-auth-proxy, which runs icloud-mcp as its stdio backend, as a
+# non-root user that can write to the data folder.
 #
-# If the container starts as root (the default), make sure /data belongs to the
-# unprivileged app user, then drop to that user. A bind-mounted data folder on a
-# NAS is usually owned by the NAS user, so this fixes it on first start. After
-# that, /data already belongs to app and is left alone.
+# Which user, when the container starts as root (the default):
+#   1. PUID/PGID, if set in .env.
+#   2. Otherwise whoever owns the data folder. A folder you create on a NAS
+#      belongs to your NAS account, and on Synology only accounts named in the
+#      folder's ACL can write to it, so running as its owner is what works.
+#   3. If root owns it (for example Docker created it), it's handed to the
+#      built-in app user (uid 10001).
+# The container never runs the servers as root.
 set -eu
 
 APP_UID=10001
 APP_GID=10001
 DATA_DIR="${DATA_PATH:-/data}"
+BIN="/usr/local/bin/mcp-auth-proxy -- /usr/local/bin/icloud-mcp"
 
-if [ "$(id -u)" = "0" ]; then
-  if [ "$(stat -c %u "$DATA_DIR")" != "$APP_UID" ]; then
-    chown "$APP_UID:$APP_GID" "$DATA_DIR"
-  fi
-  exec su-exec "$APP_UID:$APP_GID" /usr/local/bin/mcp-auth-proxy -- /usr/local/bin/icloud-mcp
+# Users picked from the data folder may not exist in /etc/passwd.
+export HOME=/tmp
+
+if [ "$(id -u)" != "0" ]; then
+  # Already non-root (for example `user:` in compose).
+  # shellcheck disable=SC2086
+  exec $BIN
 fi
 
-# Already running as a non-root user (for example `user:` in compose):
-# /data must be writable by that user.
-exec /usr/local/bin/mcp-auth-proxy -- /usr/local/bin/icloud-mcp
+if [ -n "${PUID:-}" ]; then
+  RUN_UID="$PUID"
+  RUN_GID="${PGID:-$PUID}"
+  how="PUID/PGID"
+elif [ "$(stat -c %u "$DATA_DIR")" != "0" ]; then
+  RUN_UID="$(stat -c %u "$DATA_DIR")"
+  RUN_GID="$(stat -c %g "$DATA_DIR")"
+  how="owner of $DATA_DIR"
+else
+  chown "$APP_UID:$APP_GID" "$DATA_DIR"
+  RUN_UID="$APP_UID"
+  RUN_GID="$APP_GID"
+  how="built-in app user"
+fi
+
+if [ "$RUN_UID" = "0" ]; then
+  echo "ERROR: refusing to run as root. Set PUID/PGID in .env to your NAS user and group, or make a non-root user own $DATA_DIR." >&2
+  exit 1
+fi
+
+# shellcheck disable=SC2016 # $1 is expanded by the inner shell
+if ! su-exec "$RUN_UID:$RUN_GID" sh -c 'f="$1/.write-test"; : > "$f" && rm -f "$f"' _ "$DATA_DIR" 2>/dev/null; then
+  cat >&2 <<EOF
+ERROR: uid $RUN_UID (gid $RUN_GID, from $how) can't write to $DATA_DIR.
+Fix one of these, then restart:
+  - Set PUID and PGID in .env to your NAS user and group. On Synology, run
+    'id' over SSH; it's often uid 1026 and gid 100 (users).
+  - Or delete the data folder and create it again in File Station (or with
+    mkdir) as your NAS user, so it's owned by an account that can write to it.
+EOF
+  exit 1
+fi
+
+echo "Running as uid $RUN_UID, gid $RUN_GID ($how)"
+# shellcheck disable=SC2086
+exec su-exec "$RUN_UID:$RUN_GID" $BIN
