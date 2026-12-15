@@ -2,15 +2,18 @@
 
 Give Claude (web, mobile, scheduled tasks) and other MCP clients access to your iCloud Calendar, Mail and Contacts, from a container on your own NAS or server. No Mac has to be running.
 
-One container runs:
+The compose file runs two containers:
 
-- **[icloud-mcp](https://github.com/ThomasCrouzet/icloud-mcp)**: an MCP server for iCloud Calendar (CalDAV), Contacts (CardDAV) and Mail (IMAP and SMTP). Read-only by default, with a separate permission for each kind of change.
-- **[mcp-auth-proxy](https://github.com/sigbit/mcp-auth-proxy)**: an OAuth 2.1 sign-in gate. It serves icloud-mcp over streamable HTTP at `/mcp` and answers only requests that carry a token it issued.
+- **icloud-remote-mcp** (this repo's image), which bundles two tools:
+  - **[icloud-mcp](https://github.com/ThomasCrouzet/icloud-mcp)**: an MCP server for iCloud Calendar (CalDAV), Contacts (CardDAV) and Mail (IMAP and SMTP). Read-only by default, with a separate permission for each kind of change.
+  - **[mcp-auth-proxy](https://github.com/sigbit/mcp-auth-proxy)**: an OAuth 2.1 sign-in gate. It serves icloud-mcp over streamable HTTP at `/mcp` and answers only requests that carry a token it issued.
+- **cloudflared** (Cloudflare's official image), which connects a Cloudflare Tunnel. That gives the server a public HTTPS address without opening ports on your router. Cloud-hosted MCP clients such as claude.ai need a public address, so a VPN or LAN address won't work.
 
-Pair it with a Cloudflare Tunnel (included in the compose file) to give it a public HTTPS address without opening ports on your router. Cloud-hosted MCP clients such as claude.ai need a public address. A VPN or LAN address won't work.
+cloudflared stays in its own container so it updates on its own schedule, straight from Cloudflare, and this repo's image stays single-purpose. If you'd rather use Tailscale Funnel or a reverse proxy, delete the `cloudflared` service and point yours at `icloud:8080`.
 
 ```
-Claude ──HTTPS──► Cloudflare Tunnel ──► mcp-auth-proxy ──stdio──► icloud-mcp ──► iCloud (CalDAV, IMAP, SMTP)
+Claude ──HTTPS──► Cloudflare ──tunnel──► cloudflared ──HTTP──► mcp-auth-proxy ──stdio──► icloud-mcp ──► iCloud
+                                         └───────────── Docker network on your NAS ───────────────┘
 ```
 
 ## Requirements
