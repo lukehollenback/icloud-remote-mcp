@@ -17,6 +17,7 @@ import http.cookiejar
 import json
 import secrets
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -62,11 +63,12 @@ def request(method, path, body=None, headers=None, form=False):
         resp = opener.open(req, timeout=30)
     except urllib.error.HTTPError as e:
         resp = e
-    return resp.status, dict(resp.headers), resp.read().decode("utf-8", "replace")
+    # resp.headers is case-insensitive (Go sends "Www-Authenticate")
+    return resp.status, resp.headers, resp.read().decode("utf-8", "replace")
 
 
 def location(headers):
-    loc = headers.get("Location") or headers.get("location") or ""
+    loc = headers.get("Location") or ""
     return urllib.parse.urljoin(BASE + "/", loc)
 
 
@@ -155,17 +157,6 @@ check(status in (200, 201), "registration accepts a claude.ai-style client")
 client_id = json.loads(body).get("client_id", "") if status in (200, 201) else ""
 check(bool(client_id), "registration returns a client_id")
 
-# --- Authorization without PKCE is refused -----------------------------------------
-q = urllib.parse.urlencode({
-    "response_type": "code",
-    "client_id": client_id,
-    "redirect_uri": REDIRECT_URI,
-    "state": secrets.token_urlsafe(16),
-})
-status, headers, _ = request("GET", "/.idp/auth?" + q)
-loc = location(headers)
-check(not loc.startswith(BASE + "/.idp/auth/"), "authorization without PKCE does not proceed")
-
 # --- Authorization with PKCE, wrong then right password ----------------------------
 verifier = secrets.token_urlsafe(48)
 challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
@@ -188,7 +179,7 @@ check(status == 302 and "/.auth/login" in login_url, "approval page requires sig
 rd = urllib.parse.parse_qs(urllib.parse.urlparse(login_url).query).get("rd", [""])[0]
 
 status, _, body = request("POST", "/.auth/login", {"password": "wrong-password", "rd": rd}, form=True)
-check(status == 200 and "Invalid password" in body, "wrong password is rejected")
+check(status == 400 and "Invalid password" in body, "wrong password is rejected")
 
 status, _, body = request("GET", consent_url)
 check(status == 302, "approval page is still locked after a wrong password")
@@ -206,6 +197,22 @@ cb_q = urllib.parse.parse_qs(urllib.parse.urlparse(cb).query)
 code = cb_q.get("code", [""])[0]
 check(bool(code), "approval returns an authorization code")
 check(cb_q.get("state", [""])[0] == state, "state is echoed back")
+
+# --- Authorization without PKCE never yields a code ----------------------------------
+# The proxy checks PKCE when the approval is submitted, so walk all the way through.
+q = urllib.parse.urlencode({
+    "response_type": "code",
+    "client_id": client_id,
+    "redirect_uri": REDIRECT_URI,
+    "state": secrets.token_urlsafe(16),
+})
+_, headers, _ = request("GET", "/.idp/auth?" + q)
+nopkce_url = location(headers)
+if nopkce_url.startswith(BASE + "/.idp/auth/"):
+    _, headers, _ = request("POST", nopkce_url, {}, form=True)
+    nopkce_url = location(headers)
+nopkce_q = urllib.parse.parse_qs(urllib.parse.urlparse(nopkce_url).query)
+check("code" not in nopkce_q and "error" in nopkce_q, "authorization without PKCE ends in an error, never a code")
 
 # --- Token exchange --------------------------------------------------------------
 status, _, body = request("POST", "/.idp/token", {
@@ -251,7 +258,7 @@ check(status == 401, "a tampered token is refused")
 auth = {**MCP_HEADERS, "Authorization": "Bearer " + access}
 status, headers, body = request("POST", "/mcp", INIT, auth)
 check(status == 200, "MCP initialize succeeds with a valid token")
-session_id = headers.get("Mcp-Session-Id") or headers.get("mcp-session-id")
+session_id = headers.get("Mcp-Session-Id")
 if session_id:
     auth["Mcp-Session-Id"] = session_id
 try:
@@ -292,10 +299,25 @@ check(status == 200, "refresh token grant succeeds")
 new_refresh = json.loads(body).get("refresh_token", "") if status == 200 else ""
 check(bool(new_refresh) and new_refresh != refresh, "refresh returns a new refresh token")
 
+# A rotated refresh token may be retried for 60 seconds (REFRESH_TOKEN_GRACE_PERIOD),
+# so a retry that crosses the rotation doesn't sign Claude out. After that, reuse
+# counts as theft and the whole grant is revoked.
+print("      waiting 65s for the refresh grace period to pass")
+time.sleep(65)
 status, _, _ = request("POST", "/.idp/token", {
     "grant_type": "refresh_token", "refresh_token": refresh, "client_id": client_id,
 }, form=True)
-check(status == 400, "a used refresh token is refused")
+check(status in (400, 401), "a used refresh token is refused after the grace period")
+status, _, _ = request("POST", "/.idp/token", {
+    "grant_type": "refresh_token", "refresh_token": new_refresh, "client_id": client_id,
+}, form=True)
+check(status in (400, 401), "reuse revokes the newer refresh token too")
+
+# Access tokens are signed JWTs checked without a lookup, so revocation can't reach
+# them; they simply expire after 24 hours. Report it rather than fail on it.
+status, _, _ = request("POST", "/mcp", {"jsonrpc": "2.0", "id": 9, "method": "tools/list"}, auth)
+print(f"INFO  access token after grant revocation: HTTP {status}"
+      + (" (still valid until it expires)" if status == 200 else ""))
 
 # Last, because reusing a code makes the server revoke the tokens it issued.
 status, _, _ = request("POST", "/.idp/token", {

@@ -16,15 +16,15 @@
 
 ARG ICLOUD_MCP_VERSION=v1.12.2
 ARG ICLOUD_MCP_COMMIT=144d4ce1a7c32fe613ea9e1e86ccc15b95716279
-ARG AUTH_PROXY_VERSION=v2.11.1
-ARG AUTH_PROXY_COMMIT=6d6eea83493f251f946d3d6ef86c63a676d90244
+ARG PROXY_VERSION=v2.11.1
+ARG PROXY_COMMIT=6d6eea83493f251f946d3d6ef86c63a676d90244
 
 FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS build
 
 ARG ICLOUD_MCP_VERSION
 ARG ICLOUD_MCP_COMMIT
-ARG AUTH_PROXY_VERSION
-ARG AUTH_PROXY_COMMIT
+ARG PROXY_VERSION
+ARG PROXY_COMMIT
 ARG TARGETOS
 ARG TARGETARCH
 
@@ -43,7 +43,7 @@ RUN set -eu; \
       fi; \
     }; \
     fetch ThomasCrouzet/icloud-mcp "$ICLOUD_MCP_VERSION" "$ICLOUD_MCP_COMMIT" icloud-mcp; \
-    fetch sigbit/mcp-auth-proxy "$AUTH_PROXY_VERSION" "$AUTH_PROXY_COMMIT" mcp-auth-proxy
+    fetch sigbit/mcp-auth-proxy "$PROXY_VERSION" "$PROXY_COMMIT" mcp-auth-proxy
 
 RUN cd icloud-mcp \
  && GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -buildvcs=false \
@@ -61,14 +61,14 @@ RUN mkdir -p /out/licenses/icloud-mcp /out/licenses/mcp-auth-proxy \
 FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 
 ARG ICLOUD_MCP_VERSION
-ARG AUTH_PROXY_VERSION
+ARG PROXY_VERSION
 
 LABEL org.opencontainers.image.title="icloud-remote-mcp" \
       org.opencontainers.image.description="iCloud Calendar, Contacts and Mail as a remote MCP server with OAuth sign-in, for Claude custom connectors" \
       org.opencontainers.image.source="https://github.com/lukehollenback/icloud-remote-mcp" \
       org.opencontainers.image.licenses="MIT" \
       io.github.lukehollenback.icloud-mcp.version="$ICLOUD_MCP_VERSION" \
-      io.github.lukehollenback.mcp-auth-proxy.version="$AUTH_PROXY_VERSION"
+      io.github.lukehollenback.mcp-auth-proxy.version="$PROXY_VERSION"
 
 # tini: PID 1 that forwards signals and reaps children.
 # su-exec: drops from root to the app user after fixing /data ownership.
