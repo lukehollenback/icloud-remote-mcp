@@ -10,9 +10,8 @@
 # moved, the build fails instead of silently building different code. Go module
 # downloads are checked against each project's go.sum.
 #
-# To upgrade a tool: bump its *_VERSION and *_COMMIT together
-# (git ls-remote https://github.com/<owner>/<repo> 'refs/tags/<tag>^{}'),
-# review the upstream diff, then tag a new release of this repo.
+# To upgrade: run scripts/upgrade.sh (see "Upgrading to newer versions" in the
+# README). It updates each *_VERSION/*_COMMIT pair and the base image digests.
 
 ARG ICLOUD_MCP_VERSION=v1.12.2
 ARG ICLOUD_MCP_COMMIT=144d4ce1a7c32fe613ea9e1e86ccc15b95716279

@@ -19,7 +19,7 @@ Claude ──HTTPS──► Cloudflare Tunnel ──► mcp-auth-proxy ──std
 - Docker with Compose, on an always-on machine (Synology Plus models, other NAS boxes, a home server or a VPS). Images are built for `amd64` and `arm64`.
 - A domain on Cloudflare (free plan) for the tunnel. Tailscale Funnel or a reverse proxy also work.
 
-Reminders, iCloud Drive and Photos need a Mac, so this container can't offer them.
+Reminders, iCloud Drive and Photos aren't available. icloud-mcp reaches them only through macOS on a logged-in Mac, so on Linux its Reminders tools report `unavailable`. Apple no longer syncs current Reminders over CalDAV, so a Linux server has no reliable way in.
 
 ## How sign-in works
 
@@ -137,11 +137,48 @@ Set these in `.env`. icloud-mcp's full list is in its [.env.example](https://git
 
 After changing `.env`, recreate the container with `docker compose up -d`. In Container Manager, use **Project → Action → Build**. Then start a new chat, because Claude fixes its tool list when a chat starts.
 
-## Updating
+## Updating your server
 
-Releases are tagged (`v0.1.0`, …) and published as `ghcr.io/lukehollenback/icloud-remote-mcp:<version>`. To upgrade, change the version in `docker-compose.yml` and run `docker compose up -d`, or **Build** the project in Container Manager.
+Releases are tagged (`v0.1.0`, …) and published as `ghcr.io/lukehollenback/icloud-remote-mcp:<version>`. To move your server to a new release, change the image version in `docker-compose.yml` and run `docker compose up -d`, or **Build** the project in Container Manager. Then start a new Claude chat so it picks up any new tools.
 
 Use version tags rather than `latest`. Container Manager often won't download a newer `latest`, but it always downloads a tag it hasn't seen.
+
+Check the release notes before you move up. A new icloud-mcp version can add settings or permissions, and new abilities stay off until you list them in `.env`.
+
+## Upgrading to newer versions
+
+Everything in the image is pinned to exact versions, so a rebuild never picks up anything new on its own. A new release takes four steps.
+
+**1. Find and apply upgrades.** From a clone of this repo, on a machine with Docker:
+
+```bash
+scripts/upgrade.sh           # report what's out of date
+scripts/upgrade.sh --apply   # write the new versions into the files
+```
+
+| What | Where it's pinned | How the script finds the newest |
+|---|---|---|
+| icloud-mcp | `ICLOUD_MCP_VERSION` and `ICLOUD_MCP_COMMIT` in the Dockerfile | Newest release tag on GitHub, and that tag's commit |
+| mcp-auth-proxy | `PROXY_VERSION` and `PROXY_COMMIT` in the Dockerfile | Same |
+| Go toolchain | `golang:` tag and digest in the Dockerfile | Newest release on go.dev, then its image digest |
+| Alpine | `alpine:` tag and digest in the Dockerfile | Newest stable release, then its image digest. A new digest for the same tag means security fixes. |
+| cloudflared | image tag in `docker-compose.yml` | Newest release tag on GitHub |
+
+The script warns, and changes nothing, if a tag now points to a different commit than the one pinned. Upstream tags shouldn't move, so find out why before trusting it.
+
+Dependabot also opens pull requests for the base images, cloudflared and the workflow's actions each week. It doesn't watch icloud-mcp or mcp-auth-proxy, so run the script for those.
+
+**2. Review.** Check `git diff`, and read the upstream changes at the compare links the script prints, especially for mcp-auth-proxy, which guards sign-in. Look for new or renamed settings in icloud-mcp's [.env.example](https://github.com/ThomasCrouzet/icloud-mcp/blob/main/.env.example) and add any you want to `.env.example` here.
+
+**3. Test.** Open a pull request. CI builds the image and runs the end-to-end test, including the full sign-in flow and the read-only tool list. If a new version renames a tool the test expects, update [tests/smoke_test.py](tests/smoke_test.py).
+
+**4. Release.** Merge, then tag the next version and push the tag:
+
+```bash
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+That publishes the image for amd64 and arm64. Change the version in `docker-compose.yml` to match, commit it, and follow [Updating your server](#updating-your-server).
 
 ## Security notes
 
@@ -168,11 +205,7 @@ docker build -t icloud-remote-mcp:dev .
 
 Pull requests build the image and run the end-to-end test. Pushing to `main` also publishes `:edge`. Pushing a `v*` tag publishes `:<version>`, `:<major>.<minor>` and `:latest` for amd64 and arm64.
 
-Dependabot proposes updates to the base images, cloudflared and the workflow's actions. It doesn't watch icloud-mcp or mcp-auth-proxy. To upgrade one of those, look up the commit for the new tag, update both values in the Dockerfile, and review the upstream changes:
-
-```bash
-git ls-remote https://github.com/ThomasCrouzet/icloud-mcp 'refs/tags/v1.13.0^{}'
-```
+To release a new version with newer dependencies, see [Upgrading to newer versions](#upgrading-to-newer-versions).
 
 ## Credits
 
