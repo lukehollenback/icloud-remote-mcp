@@ -29,7 +29,7 @@ Reminders, iCloud Drive and Photos aren't available. icloud-mcp reaches them onl
 The tunnel secures the connection, not who can use it. Your server's address is public, and anyone can reach it. mcp-auth-proxy decides who gets in:
 
 1. Claude finds the sign-in endpoints at `/.well-known/oauth-authorization-server` and registers itself as a client.
-2. You're sent to the sign-in page in your browser. You enter `PASSWORD` and approve the connection.
+2. You're sent to the sign-in page in your browser. You enter your [sign-in password](#sign-in-password) and approve the connection.
 3. Claude gets an access token (valid 24 hours) and a refresh token (valid 30 days, replaced on each use). As long as the connector is used at least once a month, it stays signed in.
 4. Every request to `/mcp` without a valid token gets 401 Unauthorized.
 
@@ -90,7 +90,7 @@ claude.ai → **Customize → Connectors → + → Add custom connector**
 
 - URL: `https://icloud.example.com/mcp`
 - Leave the OAuth Client ID and secret blank. Claude registers itself.
-- Sign in with your `PASSWORD` and approve.
+- Sign in with your [sign-in password](#sign-in-password) and approve.
 
 The connector then works in claude.ai, the mobile apps and scheduled tasks. For scheduled tasks, set the read tools to "Always allow" so unattended runs don't stall.
 
@@ -123,7 +123,8 @@ Set these in `.env`. icloud-mcp's full list is in its [.env.example](https://git
 | Variable | Default | Description |
 |---|---|---|
 | `EXTERNAL_URL` | (required) | Public HTTPS address, without `/mcp` |
-| `PASSWORD` | (required, or `PASSWORD_HASH`) | Password for the sign-in page |
+| `PASSWORD_HASH` | (required, or `PASSWORD`) | bcrypt hash of the sign-in password. See [Sign-in password](#sign-in-password). |
+| `PASSWORD` | unset | The sign-in password in plain text, instead of `PASSWORD_HASH` |
 | `CLOUDFLARE_TUNNEL_TOKEN` | (required for the tunnel) | Cloudflare Tunnel token |
 | `ICLOUD_EMAIL` | (required) | Apple Account email |
 | `ICLOUD_PASSWORD` | (required) | App-specific password |
@@ -137,6 +138,39 @@ Set these in `.env`. icloud-mcp's full list is in its [.env.example](https://git
 | `ICLOUD_MCP_RESOURCE_SCOPES` | unset | Calendars and mailboxes Claude may see |
 | `ICLOUD_MCP_CONFIRM_EFFECTS` | `off` | Keep `off` (see below) |
 | `CONSENT_TITLE`, `CONSENT_DESCRIPTION` | empty | Text on the sign-in approval page |
+
+### Sign-in password
+
+This is the password you type on the sign-in page when you connect Claude or another client. It isn't your Apple password. The page has no lockout after failed attempts, so make it long and random.
+
+**Generate a password and its hash** on a Mac (`htpasswd` and `openssl` are built in):
+
+```bash
+pw=$(openssl rand -hex 32); echo "Password: $pw"; printf '%s' "$pw" | htpasswd -niBC 12 "" | tr -d ':\n'; echo; unset pw
+```
+
+- `openssl rand -hex 32` makes 64 random hex characters (256 bits), with nothing that needs quoting.
+- `htpasswd -niBC 12 ""` reads the password from the pipe and prints a bcrypt hash with cost 12. Taking the password from the pipe keeps it out of your shell history and process list. `tr` strips the leading `:` that `htpasswd` adds for the empty username.
+- Save the **password** in your password manager. You paste it on the sign-in page each time you connect a client, and the hash can't be turned back into it.
+- Put the **hash** in `.env`, in single quotes. Without them, Docker Compose reads parts of the hash as variables (`$abc…`) and quietly corrupts it, which leaves you with a hash no password matches:
+
+  ```
+  PASSWORD_HASH='$2y$12$…'
+  ```
+
+**To use a password you already have**, for example one from your password manager's generator, hash it on its own. `htpasswd` asks for it twice:
+
+```bash
+htpasswd -nBC 12 "" | tr -d ':\n'; echo
+```
+
+**Without `htpasswd`**, run it from Docker: `docker run --rm -it httpd:alpine htpasswd -nBC 12 ""`, then remove the leading `:` from the output yourself.
+
+Set `PASSWORD_HASH` or `PASSWORD`, never both. With both set, either password signs in. mcp-auth-proxy doesn't check the hash at start, so a mistyped hash only shows up as every password failing at sign-in. Connect a client once after changing it.
+
+`PASSWORD` (plain text) also works, and is fine if `.env` is locked down. The hash keeps the password out of `.env`, `docker inspect` and backups of the folder.
+
+### Applying changes
 
 After changing `.env`, recreate the container with `docker compose up -d`. In Container Manager, use **Project → Action → Build**. Then start a new chat, because Claude fixes its tool list when a chat starts.
 
@@ -186,7 +220,7 @@ That publishes the image for amd64 and arm64. Change the version in `docker-comp
 ## Security notes
 
 - **Start read-only.** Anyone can email you, and an AI that reads mail can be steered by instructions hidden in a message. Mail read plus mail send is the classic way that turns into data leaving your account. Drafts are a safer middle step than send.
-- **The sign-in page has no lockout.** Use a long random `PASSWORD` (`openssl rand -hex 32`). Each guess also costs a bcrypt check. For more protection, add a Cloudflare rate-limiting rule (the free plan includes one) on `/.auth/login` and `/.idp/register`. You can also put Cloudflare Access in front of the browser sign-in paths only, `/.auth/*` and `/.idp/auth*`. Leave `/mcp`, `/.well-known/*`, `/.idp/register` and `/.idp/token` open, because Claude's servers call them without a browser.
+- **The sign-in page has no lockout.** Use a long random [sign-in password](#sign-in-password). Each guess also costs a bcrypt check. For more protection, add a Cloudflare rate-limiting rule (the free plan includes one) on `/.auth/login` and `/.idp/register`. You can also put Cloudflare Access in front of the browser sign-in paths only, `/.auth/*` and `/.idp/auth*`. Leave `/mcp`, `/.well-known/*`, `/.idp/register` and `/.idp/token` open, because Claude's servers call them without a browser.
 - **Only approve connections you started.** For 10 minutes after you sign in, a new connection request needs only a click on **Authorize**. Before clicking, check that the page says the result goes to `https://claude.ai/...`.
 - **Anyone can register a client.** That's how Claude connects without a client ID, and a registered client still can't do anything until you sign in and approve it. The rate-limiting rule above stops anyone from filling `data/` with registrations.
 - **What the app-specific password can reach.** It opens your iCloud Mail, Calendar and Contacts over standard protocols, whatever this server's permissions say. It can't change your Apple Account or reach iCloud Drive or Photos. Treat the NAS and `.env` (`chmod 600`) accordingly, and revoke the password at account.apple.com if either is ever exposed.
