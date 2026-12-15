@@ -30,11 +30,16 @@ The tunnel secures the connection, not who can use it. Your server's address is 
 3. Claude gets an access token (valid 24 hours) and a refresh token (valid 30 days, replaced on each use). As long as the connector is used at least once a month, it stays signed in.
 4. Every request to `/mcp` without a valid token gets 401 Unauthorized.
 
-Tokens, registered clients and the signing keys live in `data/`. Delete that folder to sign out every client.
+Tokens, registered clients and the signing keys live in `data/`. To sign out every client, stop the container, empty that folder and start it again. New signing keys are created, so every existing token stops working at once. Disconnecting a connector in Claude doesn't do this on the server: an access token it already holds stays valid until it expires (up to 24 hours).
 
 ## About the image
 
-Both tools are MIT-licensed, so the image bundles them, built from source at the versions pinned in the Dockerfile (`ICLOUD_MCP_VERSION`, `AUTH_PROXY_VERSION`). Their license files are in `/usr/share/licenses` inside the image. Nothing is downloaded at start.
+Both tools are MIT-licensed, so the image bundles them, built from source. Their license files are in `/usr/share/licenses` inside the image. Nothing is downloaded at start.
+
+- **Pinned supply chain.** Each tool is pinned to a release tag and the commit that tag pointed to (`*_VERSION` and `*_COMMIT` in the Dockerfile). The build fails if a tag is moved. Base images are pinned by digest, and Go modules are checked against each project's `go.sum`.
+- **Runs unprivileged.** The container starts as root only long enough to hand `data/` to an `app` user (uid 10001), then drops to it. The compose file also makes the filesystem read-only, drops every Linux capability except the three that step needs, and blocks privilege escalation.
+- **Tested on every build.** CI starts the image with the compose file's hardening and runs [an end-to-end test](tests/smoke_test.py). It walks through Claude's full sign-in flow, checks that bad passwords, tokens, redirect addresses and missing PKCE are refused, and checks that icloud-mcp's tools come through in read-only mode. It also checks that nothing runs as root, that stored keys are private, and that secrets stay out of the logs.
+- **Build records.** Published images carry SBOM and provenance attestations, so you can see what went into them.
 
 ## Setup
 
@@ -138,10 +143,18 @@ Releases are tagged (`v0.1.0`, …) and published as `ghcr.io/lukehollenback/icl
 
 Use version tags rather than `latest`. Container Manager often won't download a newer `latest`, but it always downloads a tag it hasn't seen.
 
-## Good to know
+## Security notes
 
 - **Start read-only.** Anyone can email you, and an AI that reads mail can be steered by instructions hidden in a message. Mail read plus mail send is the classic way that turns into data leaving your account. Drafts are a safer middle step than send.
-- **The sign-in page has no lockout.** Use a long random `PASSWORD`. For more protection, put Cloudflare Access in front of the browser sign-in paths only, `/.auth/*` and `/.idp/auth*`. Leave `/mcp`, `/.well-known/*`, `/.idp/register` and `/.idp/token` open, because Claude's servers call them without a browser.
+- **The sign-in page has no lockout.** Use a long random `PASSWORD` (`openssl rand -hex 32`). Each guess also costs a bcrypt check. For more protection, add a Cloudflare rate-limiting rule (the free plan includes one) on `/.auth/login` and `/.idp/register`. You can also put Cloudflare Access in front of the browser sign-in paths only, `/.auth/*` and `/.idp/auth*`. Leave `/mcp`, `/.well-known/*`, `/.idp/register` and `/.idp/token` open, because Claude's servers call them without a browser.
+- **Only approve connections you started.** For 10 minutes after you sign in, a new connection request needs only a click on **Authorize**. Before clicking, check that the page says the result goes to `https://claude.ai/...`.
+- **Anyone can register a client.** That's how Claude connects without a client ID, and a registered client still can't do anything until you sign in and approve it. The rate-limiting rule above stops anyone from filling `data/` with registrations.
+- **What the app-specific password can reach.** It opens your iCloud Mail, Calendar and Contacts over standard protocols, whatever this server's permissions say. It can't change your Apple Account or reach iCloud Drive or Photos. Treat the NAS and `.env` (`chmod 600`) accordingly, and revoke the password at account.apple.com if either is ever exposed.
+- **Cloudflare sees the traffic.** The tunnel ends TLS at Cloudflare, so mail and calendar contents pass through Cloudflare's network in the clear on the way to the container.
+- **Upstream trust.** You're trusting two small open-source projects with your account. Pinning means nothing changes until you bump a version, so review the upstream changes when you do.
+
+## Good to know
+
 - **Leave `ICLOUD_MCP_CONFIRM_EFFECTS` off.** mcp-auth-proxy doesn't relay icloud-mcp's confirmation prompts, so any other value makes guarded tools fail.
 - **One Apple Account per container.** For a second account, copy the `icloud` service with its own `container_name`, `env_file` and `data` folder, and add another public hostname for it on the same tunnel.
 - **The tool list is fixed at start.** mcp-auth-proxy reads icloud-mcp's tools once. Changes to permissions need a container restart and a new Claude chat.
@@ -153,7 +166,13 @@ Use version tags rather than `latest`. Container Manager often won't download a 
 docker build -t icloud-remote-mcp:dev .
 ```
 
-Pushing to `main` publishes `:edge`. Pushing a `v*` tag publishes `:<version>`, `:<major>.<minor>` and `:latest` for amd64 and arm64.
+Pull requests build the image and run the end-to-end test. Pushing to `main` also publishes `:edge`. Pushing a `v*` tag publishes `:<version>`, `:<major>.<minor>` and `:latest` for amd64 and arm64.
+
+Dependabot proposes updates to the base images, cloudflared and the workflow's actions. It doesn't watch icloud-mcp or mcp-auth-proxy. To upgrade one of those, look up the commit for the new tag, update both values in the Dockerfile, and review the upstream changes:
+
+```bash
+git ls-remote https://github.com/ThomasCrouzet/icloud-mcp 'refs/tags/v1.13.0^{}'
+```
 
 ## Credits
 

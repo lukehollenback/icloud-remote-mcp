@@ -1,7 +1,7 @@
 # icloud-remote-mcp + Cloudflare Tunnel
 #
 # Folder layout next to this file:
-#   .env      <- copy of .env.example, filled in
+#   .env      <- copy of .env.example, filled in (chmod 600)
 #   data/     <- OAuth clients, tokens and signing keys (create empty)
 
 services:
@@ -13,13 +13,29 @@ services:
     volumes:
       - ./data:/data
     # No ports published: only cloudflared can reach it, over the internal Docker network.
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    # Only what the entrypoint needs to hand /data to the app user and drop root.
+    cap_add: [CHOWN, SETUID, SETGID]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 200
+    mem_limit: 512m
 
   cloudflared:
-    image: cloudflare/cloudflared:latest
+    image: cloudflare/cloudflared:2026.12.0
     container_name: icloud-cloudflared
     restart: unless-stopped
     command: ["tunnel", "--no-autoupdate", "run"]
     environment:
       TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 200
+    mem_limit: 256m
     depends_on:
       - icloud
