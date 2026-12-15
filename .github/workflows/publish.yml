@@ -71,18 +71,55 @@ jobs:
       - name: Check users and file permissions
         run: |
           set -eux
-          # No process runs as root, except tini (PID 1), which only forwards signals
           docker exec smoke ps -o pid,user,args
-          test -z "$(docker exec smoke ps -o pid=,user=,args= | awk '$1 != 1 && $2 != "app" && $2 != "10001" && $3 !~ /^ps/')"
-          # Keys and tokens belong to the app user and are private
+          # Runs as the data folder's owner (the runner user here, like a NAS user)
+          docker logs smoke 2>&1 | grep -F "Running as uid $(id -u), gid $(id -g) (owner of /data)"
+          # Nothing runs as root, except tini (PID 1), which only forwards signals
+          test -z "$(docker exec smoke ps -o pid=,user=,args= | awk '$1 != 1 && $2 == "root" && $3 !~ /^ps/')"
+          # Keys and tokens are private
           docker exec smoke sh -c 'ls -lan /data'
-          test "$(docker exec smoke stat -c %u /data)" = 10001
           test -z "$(docker exec smoke find /data -type f ! -perm 600)"
           test -n "$(docker exec smoke find /data -type f)"
           # Secrets never appear in the logs
           if docker logs smoke 2>&1 | grep -q -F -e "$SMOKE_PASSWORD" -e abcd-efgh-ijkl-mnop; then
             echo "A secret was written to the logs"; exit 1
           fi
+
+      - name: Check how the entrypoint picks a user
+        run: |
+          set -eux
+          run() { # name, data dir, extra docker args...
+            name=$1; dir=$2; shift 2
+            docker run -d --name "$name" \
+              --read-only --tmpfs /tmp \
+              --cap-drop ALL --cap-add CHOWN --cap-add SETUID --cap-add SETGID \
+              --security-opt no-new-privileges:true \
+              -v "$dir:/data" \
+              -e EXTERNAL_URL=http://127.0.0.1:8080 -e PASSWORD=x \
+              -e ICLOUD_EMAIL=smoke@example.com -e ICLOUD_PASSWORD=abcd-efgh-ijkl-mnop \
+              "$@" icloud-remote-mcp:test
+            sleep 5
+            docker logs "$name" 2>&1
+          }
+
+          # Root-owned folder (Docker created it): handed to the app user
+          sudo mkdir root-data
+          run rootdata "$PWD/root-data" | grep -F "Running as uid 10001, gid 10001 (built-in app user)"
+          test "$(stat -c %u root-data)" = 10001
+
+          # PUID/PGID override the folder's owner
+          mkdir puid-data && sudo chown 2000:2000 puid-data
+          run puid "$PWD/puid-data" -e PUID=2000 -e PGID=2000 | grep -F "Running as uid 2000, gid 2000 (PUID/PGID)"
+
+          # A folder the chosen user can't write to: clear error and exit, no panic
+          mkdir locked-data && chmod 555 locked-data
+          run locked "$PWD/locked-data" | grep -F "can't write to /data"
+          test "$(docker inspect -f '{{.State.Running}}' locked)" = false
+
+          # PUID=0 is refused
+          mkdir zero-data
+          run zero "$PWD/zero-data" -e PUID=0 | grep -F "refusing to run as root"
+          test "$(docker inspect -f '{{.State.Running}}' zero)" = false
 
       - name: Container logs
         if: always()

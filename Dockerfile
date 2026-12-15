@@ -70,7 +70,8 @@ LABEL org.opencontainers.image.title="icloud-remote-mcp" \
       io.github.lukehollenback.mcp-auth-proxy.version="$PROXY_VERSION"
 
 # tini: PID 1 that forwards signals and reaps children.
-# su-exec: drops from root to the app user after fixing /data ownership.
+# su-exec: drops from root to the data folder's owner, PUID/PGID, or the app user
+# (see entrypoint.sh).
 RUN apk add --no-cache ca-certificates tzdata tini su-exec \
  && addgroup -S -g 10001 app \
  && adduser -S -D -H -u 10001 -G app -s /sbin/nologin app \

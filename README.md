@@ -40,7 +40,7 @@ Tokens, registered clients and the signing keys live in `data/`. To sign out eve
 Both tools are MIT-licensed, so the image bundles them, built from source. Their license files are in `/usr/share/licenses` inside the image. Nothing is downloaded at start.
 
 - **Pinned supply chain.** Each tool is pinned to a release tag and the commit that tag pointed to (`*_VERSION` and `*_COMMIT` in the Dockerfile). The build fails if a tag is moved. Base images are pinned by digest, and Go modules are checked against each project's `go.sum`.
-- **Runs unprivileged.** The container starts as root only long enough to hand `data/` to an `app` user (uid 10001), then drops to it. The compose file also makes the filesystem read-only, drops every Linux capability except the three that step needs, and blocks privilege escalation.
+- **Runs unprivileged.** The container starts as root only long enough to pick a user and check it can write to `data/`, then drops to that user. By default that's whoever owns `data/`, normally your NAS account. You can choose with `PUID`/`PGID` instead. The servers never run as root. The compose file also makes the filesystem read-only, drops every Linux capability except the three that startup step needs, and blocks privilege escalation.
 - **Tested on every build.** CI starts the image with the compose file's hardening and runs [an end-to-end test](tests/smoke_test.py). It walks through Claude's full sign-in flow, checks that bad passwords, tokens, redirect addresses and missing PKCE are refused, and checks that icloud-mcp's tools come through in read-only mode. It also checks that nothing runs as root, that stored keys are private, and that secrets stay out of the logs.
 - **Build records.** Published images carry SBOM and provenance attestations, so you can see what went into them.
 
@@ -59,6 +59,8 @@ docker-compose.yml   (from this repo)
 .env                 (copy of .env.example, filled in)
 data/                (empty)
 ```
+
+Create `data/` yourself, as your own NAS user (in File Station on Synology). The container runs as whoever owns it. That matters on Synology, where folder ACLs let only listed accounts write, so a container user that isn't in the ACL gets "permission denied" even if it owns the folder.
 
 ### 3. Cloudflare Tunnel
 
@@ -138,6 +140,7 @@ Set these in `.env`. icloud-mcp's full list is in its [.env.example](https://git
 | `ICLOUD_MCP_RESOURCE_SCOPES` | unset | Calendars and mailboxes Claude may see |
 | `ICLOUD_MCP_CONFIRM_EFFECTS` | `off` | Keep `off` (see below) |
 | `CONSENT_TITLE`, `CONSENT_DESCRIPTION` | empty | Text on the sign-in approval page |
+| `PUID`, `PGID` | owner of `data/` | User and group IDs the servers run as. Set them if `data/` isn't owned by the account that should run them. On Synology, run `id` over SSH to find yours. |
 
 ### Sign-in password
 
