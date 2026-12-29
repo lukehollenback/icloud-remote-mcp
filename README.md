@@ -232,21 +232,21 @@ The `pull` matters. **Build** in Container Manager often won't download a newer 
 cd /volume1/docker/icloud-remote-mcp && docker compose -p icloud-remote-mcp pull && docker compose -p icloud-remote-mcp up -d
 ```
 
-The name after `-p` must match the project's name in Container Manager. Otherwise the job starts a second project, whose container names clash with the first. Containers restart only when an image or the configuration changed.
+The name after `-p` must match the project's name in Container Manager. Otherwise the job starts a second project, whose container names clash with the first. The same command updates cloudflared, which also follows `:latest`. Containers restart only when an image or the configuration changed.
 
 **To go back to an earlier build,** replace `latest` in `docker-compose.yml` with `sha-` and the first seven characters of that commit, such as `sha-1a2b3c4`, and run the same command. Every build is listed on the [package page](https://github.com/lukehollenback/icloud-remote-mcp/pkgs/container/icloud-remote-mcp). This also pins it, so nothing updates until you change it back.
-
-cloudflared has its own exact version in the same file, so update that line by hand.
 
 Versions before this used the release line `:0.1`. That tag no longer moves, so a `docker-compose.yml` that still names it gets no more updates. Change it to `:latest`.
 
 A new icloud-mcp version can add settings or permissions, and new abilities stay off until you list them in `.env`.
 
-## Upgrading to newer versions
+## Upgrading What's in the Image
 
-Everything in the image is pinned to exact versions, so a rebuild never picks up anything new on its own. An upgrade takes four steps.
+This is for changing what the image contains. Your server doesn't need it: it picks up each new build as described in [Updating your server](#updating-your-server).
 
-**1. Find and apply upgrades.** From a clone of this repo, on a machine with Docker:
+The bundled tools and base images are pinned to exact versions, so a new one only arrives through a pull request. Only the base system's few OS packages are taken fresh at each build. cloudflared isn't part of the image, and `docker-compose.yml` follows its `:latest`.
+
+**1. Find upgrades.** Each week, Dependabot opens pull requests for the base images and the workflow's actions. It doesn't watch icloud-mcp or mcp-auth-proxy, so run the script for those, from a clone of this repo on a machine with Docker. It covers everything in the table:
 
 ```bash
 scripts/upgrade.sh           # report what's out of date
@@ -259,15 +259,12 @@ scripts/upgrade.sh --apply   # write the new versions into the files
 | mcp-auth-proxy | `PROXY_VERSION` and `PROXY_COMMIT` in the Dockerfile | Same |
 | Go toolchain | `golang:` tag and digest in the Dockerfile | Newest release on go.dev, then its image digest |
 | Alpine | `alpine:` tag and digest in the Dockerfile | Newest stable release, then its image digest. A new digest for the same tag means security fixes. |
-| cloudflared | image tag in `docker-compose.yml` | Newest release tag on GitHub |
 
 The script warns, and changes nothing, if a tag now points to a different commit than the one pinned. Upstream tags shouldn't move, so find out why before trusting it.
 
-Dependabot also opens pull requests for the base images, cloudflared and the workflow's actions each week. It doesn't watch icloud-mcp or mcp-auth-proxy, so run the script for those.
-
 **2. Review.** Check `git diff`, and read the upstream changes at the compare links the script prints, especially for mcp-auth-proxy, which guards sign-in. Look for new or renamed settings in icloud-mcp's [.env.example](https://github.com/ThomasCrouzet/icloud-mcp/blob/main/.env.example) and add any you want to `.env.example` here.
 
-**3. Test.** Open a pull request. CI builds the image and runs the end-to-end test, including the full sign-in flow and the read-only tool list. If a new version renames a tool the test expects, update [tests/smoke_test.py](tests/smoke_test.py).
+**3. Test.** Open a pull request, unless Dependabot already did. CI builds the image and runs the end-to-end test, including the full sign-in flow and the read-only tool list. If a new version renames a tool the test expects, update [tests/smoke_test.py](tests/smoke_test.py).
 
 **4. Merge.** That publishes `:latest` for amd64 and arm64 if the tests pass, and servers on a schedule install it by themselves. If the change needs a new setting or an edit to `docker-compose.yml`, update your server's files before you merge. See [Updating your server](#updating-your-server).
 
@@ -310,7 +307,7 @@ docker build -t icloud-remote-mcp:dev .
 
 Pull requests build the image and run the end-to-end test. Pushing to `main` also publishes `:latest` and `:sha-<commit>` for amd64 and arm64.
 
-To move to newer dependencies, see [Upgrading to newer versions](#upgrading-to-newer-versions).
+To move to newer dependencies, see [Upgrading What's in the Image](#upgrading-whats-in-the-image).
 
 ## Credits
 
