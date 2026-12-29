@@ -218,7 +218,7 @@ After changing `.env`, recreate the container with `docker compose up -d`. In Co
 
 ## Updating your server
 
-Releases are tagged (`v0.1.3`, …) and published as `ghcr.io/lukehollenback/icloud-remote-mcp:<version>`. `docker-compose.yml` points at a release line, `:0.1`, which moves to each new 0.1.x release. To update, run this in the project folder, then start a new Claude chat so it picks up any new tools:
+Every change merged to `main` is tested, then published as `ghcr.io/lukehollenback/icloud-remote-mcp:latest`, which `docker-compose.yml` uses. To update, run this in the project folder, then start a new Claude chat so it picks up any new tools:
 
 ```bash
 docker compose pull && docker compose up -d
@@ -234,13 +234,17 @@ cd /volume1/docker/icloud-remote-mcp && docker compose -p icloud-remote-mcp pull
 
 The name after `-p` must match the project's name in Container Manager. Otherwise the job starts a second project, whose container names clash with the first. Containers restart only when an image or the configuration changed.
 
-A release that needs changes to your setup starts a new line (`0.2.0`), so it never installs itself. To move to it, read its notes in this README and change the tag in `docker-compose.yml`. To go back to an earlier release, or to choose every update yourself, put an exact version there instead, such as `:0.1.3`. cloudflared has its own exact version in the same file, so update that line by hand.
+**To go back to an earlier build,** replace `latest` in `docker-compose.yml` with `sha-` and the first seven characters of that commit, such as `sha-1a2b3c4`, and run the same command. Every build is listed on the [package page](https://github.com/lukehollenback/icloud-remote-mcp/pkgs/container/icloud-remote-mcp). This also pins it, so nothing updates until you change it back.
+
+cloudflared has its own exact version in the same file, so update that line by hand.
+
+Versions before this used the release line `:0.1`. That tag no longer moves, so a `docker-compose.yml` that still names it gets no more updates. Change it to `:latest`.
 
 A new icloud-mcp version can add settings or permissions, and new abilities stay off until you list them in `.env`.
 
 ## Upgrading to newer versions
 
-Everything in the image is pinned to exact versions, so a rebuild never picks up anything new on its own. A new release takes four steps.
+Everything in the image is pinned to exact versions, so a rebuild never picks up anything new on its own. An upgrade takes four steps.
 
 **1. Find and apply upgrades.** From a clone of this repo, on a machine with Docker:
 
@@ -265,13 +269,7 @@ Dependabot also opens pull requests for the base images, cloudflared and the wor
 
 **3. Test.** Open a pull request. CI builds the image and runs the end-to-end test, including the full sign-in flow and the read-only tool list. If a new version renames a tool the test expects, update [tests/smoke_test.py](tests/smoke_test.py).
 
-**4. Release.** Merge, then tag the next version and push the tag:
-
-```bash
-git fetch origin && git tag -a v0.1.4 -m v0.1.4 origin/main && git push origin v0.1.4
-```
-
-That publishes the image for amd64 and arm64. It also moves the release line that `docker-compose.yml` points at, so servers on a schedule install it by themselves. Start a new line (`v0.2.0`) for a release that needs setup changes, and change the tag in `docker-compose.yml` to match. See [Updating your server](#updating-your-server).
+**4. Merge.** That publishes `:latest` for amd64 and arm64 if the tests pass, and servers on a schedule install it by themselves. If the change needs a new setting or an edit to `docker-compose.yml`, update your server's files before you merge. See [Updating your server](#updating-your-server).
 
 ## Security notes
 
@@ -281,7 +279,7 @@ That publishes the image for amd64 and arm64. It also moves the release line tha
 - **Anyone can register a client.** That's how Claude connects without a client ID, and a registered client still can't do anything until you sign in and approve it. The rate-limiting rule above stops anyone from filling `data/` with registrations.
 - **What the app-specific password can reach.** It opens your iCloud Mail, Calendar and Contacts over standard protocols, whatever this server's permissions say. It can't change your Apple Account or reach iCloud Drive or Photos. Treat the NAS and `.env` (`chmod 600`) accordingly, and revoke the password at account.apple.com if either is ever exposed.
 - **Cloudflare sees the traffic.** The tunnel ends TLS at Cloudflare, so mail and calendar contents pass through Cloudflare's network in the clear on the way to the container.
-- **Upstream trust.** You're trusting two small open-source projects with your account. Each release pins them, so nothing changes until a new release. If your server updates on a schedule, you're also trusting this repo's releases. To review each one first, pin an exact version.
+- **Upstream trust.** You're trusting two small open-source projects with your account. Each build pins them, so nothing changes until a pull request here changes a pin. If your server updates on a schedule, whatever is merged to `main` reaches it, so review Dependabot's pull requests before merging them.
 
 ## Good to know
 
@@ -310,9 +308,9 @@ That publishes the image for amd64 and arm64. It also moves the release line tha
 docker build -t icloud-remote-mcp:dev .
 ```
 
-Pull requests build the image and run the end-to-end test. Pushing to `main` also publishes `:edge`. Pushing a `v*` tag publishes `:<version>`, `:<major>.<minor>` and `:latest` for amd64 and arm64.
+Pull requests build the image and run the end-to-end test. Pushing to `main` also publishes `:latest` and `:sha-<commit>` for amd64 and arm64.
 
-To release a new version with newer dependencies, see [Upgrading to newer versions](#upgrading-to-newer-versions).
+To move to newer dependencies, see [Upgrading to newer versions](#upgrading-to-newer-versions).
 
 ## Credits
 
