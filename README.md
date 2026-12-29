@@ -155,7 +155,7 @@ Reads are the default. Each change needs its own permission in `ICLOUD_MCP_PERMI
 | 2 | `ICLOUD_MCP_READ_ONLY=false`<br>`ICLOUD_MCP_PERMISSIONS=calendar.read,calendar.write,mail.read,mail.drafts`<br>`ICLOUD_MCP_DRAFTS_MAILBOX=Drafts` | Also create and edit events, and save mail drafts for you to send |
 | Later, if ever | add `mail.send` and `ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS=a@x.com,b@y.com` | Also send, only to listed addresses |
 
-The full list of 29 permissions is in icloud-mcp's [README](https://github.com/ThomasCrouzet/icloud-mcp#permissions). `ICLOUD_MCP_RESOURCE_SCOPES` limits which calendars and mailboxes are visible.
+The full list of 29 permissions is in icloud-mcp's [agent hosts guide](https://github.com/ThomasCrouzet/icloud-mcp/blob/main/docs/agent-hosts.md#permissions-and-tools). `ICLOUD_MCP_RESOURCE_SCOPES` limits which calendars and mailboxes are visible.
 
 ## Configuration
 
