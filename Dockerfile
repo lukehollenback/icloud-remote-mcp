@@ -57,7 +57,7 @@ RUN mkdir -p /out/licenses/icloud-mcp /out/licenses/mcp-auth-proxy \
  && cp icloud-mcp/LICENSE icloud-mcp/THIRD_PARTY_NOTICES.md /out/licenses/icloud-mcp/ \
  && cp mcp-auth-proxy/LICENSE /out/licenses/mcp-auth-proxy/
 
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
 ARG ICLOUD_MCP_VERSION
 ARG PROXY_VERSION
