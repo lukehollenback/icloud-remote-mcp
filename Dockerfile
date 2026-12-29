@@ -13,8 +13,8 @@
 # To upgrade: run scripts/upgrade.sh (see "Upgrading What's in the Image" in the
 # README). It updates each *_VERSION/*_COMMIT pair and the base image digests.
 
-ARG ICLOUD_MCP_VERSION=v1.15.0
-ARG ICLOUD_MCP_COMMIT=0bfd2204d910719baf77dd34cc1f188518ed95ff
+ARG ICLOUD_MCP_VERSION=v1.15.1
+ARG ICLOUD_MCP_COMMIT=d6ad8d25b072ac533b907c5121bffac536027509
 ARG PROXY_VERSION=v2.11.5
 ARG PROXY_COMMIT=54220d9811390a37f65104d2372a228cdb7b3fe2
 
