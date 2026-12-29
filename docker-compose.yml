@@ -7,7 +7,8 @@
 
 services:
   icloud:
-    image: ghcr.io/lukehollenback/icloud-remote-mcp:0.1.2
+    # The newest 0.1.x release. Pin an exact version (0.1.3) to choose each update yourself.
+    image: ghcr.io/lukehollenback/icloud-remote-mcp:0.1
     container_name: icloud-remote-mcp
     restart: unless-stopped
     env_file: .env
