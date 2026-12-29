@@ -27,7 +27,7 @@ services:
     mem_limit: 512m
 
   cloudflared:
-    image: cloudflare/cloudflared:2026.12.2
+    image: cloudflare/cloudflared:latest
     container_name: icloud-cloudflared
     restart: unless-stopped
     command: ["tunnel", "--no-autoupdate", "run"]
