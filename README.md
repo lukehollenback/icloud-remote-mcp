@@ -1,22 +1,28 @@
-# icloud-remote-mcp
+<div align="center">
+  <img src="assets/icon.svg" alt="icloud-remote-mcp logo" width="64" height="64">
+  <h1>icloud-remote-mcp<br><sub>iCloud Calendar, Mail and Contacts for Claude, From Your NAS</sub></h1>
+  <a href="https://github.com/lukehollenback/icloud-remote-mcp/actions/workflows/publish.yml"><img src="https://img.shields.io/github/actions/workflow/status/lukehollenback/icloud-remote-mcp/publish.yml?label=build%20and%20test" alt="Build and test"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/lukehollenback/icloud-remote-mcp" alt="License"></a>
+</div>
 
-Give Claude (web, mobile, scheduled tasks) and other MCP clients access to your iCloud Calendar, Mail and Contacts, from a container on your own NAS or server. No Mac has to be running.
+Gives Claude (web, mobile, scheduled tasks) and other MCP clients access to your iCloud Calendar, Mail and Contacts, from a container on your own NAS or server. No Mac has to be running. The tools come from [icloud-mcp](https://github.com/ThomasCrouzet/icloud-mcp), and an OAuth sign-in and a Cloudflare Tunnel make them reachable from anywhere, by you only. It's the same pattern as [obsidian-headless-mcp](https://github.com/lukehollenback/obsidian-headless-mcp) and [web-remote-mcp](https://github.com/lukehollenback/web-remote-mcp), and isn't affiliated with Apple.
 
-The compose file runs two containers:
-
-- **icloud-remote-mcp** (this repo's image), which bundles two tools:
-  - **[icloud-mcp](https://github.com/ThomasCrouzet/icloud-mcp)**: an MCP server for iCloud Calendar (CalDAV), Contacts (CardDAV) and Mail (IMAP and SMTP). Read-only by default, with a separate permission for each kind of change.
-  - **[mcp-auth-proxy](https://github.com/sigbit/mcp-auth-proxy)**: an OAuth 2.1 sign-in gate. It serves icloud-mcp over streamable HTTP at `/mcp` and answers only requests that carry a token it issued.
-- **cloudflared** (Cloudflare's official image), which connects a Cloudflare Tunnel. That gives the server a public HTTPS address without opening ports on your router. Cloud-hosted MCP clients such as claude.ai need a public address, so a VPN or LAN address won't work.
-
-cloudflared stays in its own container so it updates on its own schedule, straight from Cloudflare, and this repo's image stays single-purpose. If you'd rather use Tailscale Funnel or a reverse proxy, delete the `cloudflared` service and point yours at `icloud:8080`.
+## How It Fits Together
 
 ```
 Claude ──HTTPS──► Cloudflare ──tunnel──► cloudflared ──HTTP──► mcp-auth-proxy ──stdio──► icloud-mcp ──► iCloud
                                          └───────────── Docker network on your NAS ───────────────┘
 ```
 
-## Requirements
+| Piece | Container | What it does |
+|---|---|---|
+| [icloud-mcp](https://github.com/ThomasCrouzet/icloud-mcp) | `icloud-remote-mcp` | The MCP server for iCloud Calendar (CalDAV), Contacts (CardDAV) and Mail (IMAP and SMTP). Read-only by default, with a separate permission for each kind of change. |
+| [mcp-auth-proxy](https://github.com/sigbit/mcp-auth-proxy) | `icloud-remote-mcp` | The OAuth 2.1 sign-in gate, and the only thing the container exposes. It serves icloud-mcp at `/mcp` and answers only requests that carry a token it issued. |
+| [cloudflared](https://github.com/cloudflare/cloudflared) | `icloud-cloudflared` | Connects the tunnel, which gives the server a public HTTPS address without opening ports on your router. |
+
+Claude's cloud calls the server, so a VPN or LAN address won't work. To use Tailscale Funnel or a reverse proxy instead of Cloudflare, delete the `cloudflared` service and point yours at `icloud:8080`. cloudflared stays in its own container so it updates on its own schedule, straight from Cloudflare.
+
+You need:
 
 - An Apple Account with two-factor authentication, and an [app-specific password](https://support.apple.com/en-us/102654)
 - Docker with Compose, on an always-on machine (Synology Plus models, other NAS boxes, a home server or a VPS). Images are built for `amd64` and `arm64`.
@@ -24,7 +30,7 @@ Claude ──HTTPS──► Cloudflare ──tunnel──► cloudflared ──H
 
 Reminders, iCloud Drive and Photos aren't available. icloud-mcp reaches them only through macOS on a logged-in Mac, so on Linux its Reminders tools report `unavailable`. Apple no longer syncs current Reminders over CalDAV, so a Linux server has no reliable way in.
 
-## How sign-in works
+### How Sign-In Works
 
 The tunnel secures the connection, not who can use it. Your server's address is public, and anyone can reach it. mcp-auth-proxy decides who gets in:
 
@@ -35,22 +41,22 @@ The tunnel secures the connection, not who can use it. Your server's address is 
 
 Tokens, registered clients and the signing keys live in `data/`. To sign out every client, stop the container, empty that folder and start it again. New signing keys are created, so every existing token stops working at once. Disconnecting a connector in Claude doesn't do this on the server: an access token it already holds stays valid until it expires (up to 24 hours).
 
-## About the image
+## The Image
 
 Both tools are MIT-licensed, so the image bundles them, built from source. Their license files are in `/usr/share/licenses` inside the image. Nothing is downloaded at start.
 
 - **Pinned supply chain.** Each tool is pinned to a release tag and the commit that tag pointed to (`*_VERSION` and `*_COMMIT` in the Dockerfile). The build fails if a tag is moved. Base images are pinned by digest, and Go modules are checked against each project's `go.sum`.
 - **Runs unprivileged.** The container starts as root only long enough to pick a user and check it can write to `data/`, then drops to that user. By default that's whoever owns `data/`, normally your NAS account. You can choose with `PUID`/`PGID` instead. The servers never run as root. The compose file also makes the filesystem read-only, drops every Linux capability except the three that startup step needs, and blocks privilege escalation.
-- **Tested on every build.** CI starts the image with the compose file's hardening and runs [an end-to-end test](tests/smoke_test.py). It walks through Claude's full sign-in flow, checks that bad passwords, tokens, redirect addresses and missing PKCE are refused, and checks that icloud-mcp's tools come through in read-only mode. It also checks that nothing runs as root, that stored keys are private, and that secrets stay out of the logs.
+- **Tested on every build.** CI starts the image with the compose file's hardening and runs [an end-to-end test](tests/smoke_test.py). It walks through Claude's full sign-in flow, checks that bad passwords, tokens, redirect addresses and missing PKCE are refused, and checks that icloud-mcp's tools come through in read-only mode. It also checks that nothing runs as root, that stopping the container shuts everything down cleanly, that stored keys are private, and that secrets stay out of the logs.
 - **Build records.** Published images carry SBOM and provenance attestations, so you can see what went into them.
 
 ## Setup
 
-### 1. App-specific password
+### Step 1: Create an app-specific password.
 
 At [account.apple.com](https://account.apple.com), go to **Sign-In and Security → App-Specific Passwords** and create one (for example "NAS MCP"). Revoking it later cuts off the container without touching anything else.
 
-### 2. Folders and settings
+### Step 2: Create the folders and settings.
 
 Create a folder (for example `/volume1/docker/icloud` on Synology) containing:
 
@@ -62,7 +68,7 @@ data/                (empty)
 
 Create `data/` yourself, as your own NAS user (in File Station on Synology). By default the container runs as whoever owns it.
 
-#### On Synology: pick the user the container runs as
+#### On Synology: pick the user the container runs as.
 
 Synology shared folders decide who can write with their own ACLs (File Station → Properties → **Permission**), not with Linux file ownership. An account that isn't on that list, directly or through a group, gets "permission denied" even on a folder it owns.
 
@@ -90,7 +96,7 @@ The log then shows `Running as uid 1029, gid 65536 (PUID/PGID)`.
 
 Also look for `Everyone` with Read on that tab. It's usually inherited from the `docker` share and lets every NAS account read `.env`. To remove it, use **Advanced options → Exclude inherited permissions** on the project folder, add back only the accounts and groups that need it, and tick **Apply to this folder, sub-folders and files**.
 
-### 3. Cloudflare Tunnel
+### Step 3: Create the tunnel.
 
 In the Cloudflare dashboard, go to **Networking → Tunnels → Create tunnel → Docker**. Copy the token into `.env` as `CLOUDFLARE_TUNNEL_TOKEN`.
 
@@ -101,12 +107,15 @@ Add a public hostname such as `icloud.example.com` with service **HTTP** and URL
 
 Give this project its own tunnel even if you already run one for something else. Tunnels are free, and a separate one lets you stop or rebuild each project on its own. Sharing a tunnel would mean joining both projects to one external Docker network.
 
-### 4. Start it
+### Step 4: Start it.
 
 **Command line:**
 
 ```bash
 docker compose up -d
+```
+
+```bash
 docker compose logs -f icloud
 ```
 
@@ -114,7 +123,7 @@ docker compose logs -f icloud
 
 The logs should show `Starting server`. If icloud-mcp rejects a setting, it says which one and the container restarts. Fix `.env` and rebuild.
 
-### 5. Connect Claude
+### Step 5: Connect Claude.
 
 claude.ai → **Customize → Connectors → + → Add custom connector**
 
@@ -134,7 +143,7 @@ claude mcp add --transport http icloud https://icloud.example.com/mcp
 
 Claude Code opens the same sign-in page in your browser.
 
-### 6. Install the skill (recommended)
+### Step 6: Install the skill (recommended).
 
 [skills/icloud-remote-mcp/SKILL.md](skills/icloud-remote-mcp/SKILL.md) teaches Claude how to use this server well: check `icloud_capabilities` first, read before every write, handle uncertain outcomes without repeating a send, treat everything in your account as untrusted text, and know that Reminders, Drive and Photos aren't available here. It's adapted from icloud-mcp's own skill, which describes a Mac setup.
 
@@ -181,7 +190,7 @@ Set these in `.env`. icloud-mcp's full list is in its [.env.example](https://git
 | `CONSENT_TITLE`, `CONSENT_DESCRIPTION` | empty | Text on the sign-in approval page |
 | `PUID`, `PGID` | owner of `data/` | User and group IDs the servers run as. Set them if `data/` isn't owned by the account that should run them. On Synology, run `id` over SSH to find yours. |
 
-### Sign-in password
+### Sign-In Password
 
 This is the password you type on the sign-in page when you connect Claude or another client. It isn't your Apple password. The page has no lockout after failed attempts, so make it long and random.
 
@@ -212,11 +221,23 @@ Set `PASSWORD_HASH` or `PASSWORD`, never both. With both set, either password si
 
 `PASSWORD` (plain text) also works, and is fine if `.env` is locked down. The hash keeps the password out of `.env`, `docker inspect` and backups of the folder.
 
-### Applying changes
+### Applying Changes
 
 After changing `.env`, recreate the container with `docker compose up -d`. In Container Manager, use **Project → Action → Build**. Then start a new chat, because Claude fixes its tool list when a chat starts.
 
-## Updating your server
+## Security
+
+- **Start read-only.** Anyone can email you, and an AI that reads mail can be steered by instructions hidden in a message. Mail read plus mail send is the classic way that turns into data leaving your account. Drafts are a safer middle step than send.
+- **The sign-in page has no lockout.** Use a long random [sign-in password](#sign-in-password). Each guess also costs a bcrypt check. For more protection, add a Cloudflare rate-limiting rule (the free plan includes one) on `/.auth/login` and `/.idp/register`. You can also put Cloudflare Access in front of the browser sign-in paths only, `/.auth/*` and `/.idp/auth*`. Leave `/mcp`, `/.well-known/*`, `/.idp/register` and `/.idp/token` open, because Claude's servers call them without a browser.
+- **Only approve connections you started.** For 10 minutes after you sign in, a new connection request needs only a click on **Authorize**. Before clicking, check that the page says the result goes to `https://claude.ai/...`.
+- **Anyone can register a client.** That's how Claude connects without a client ID, and a registered client still can't do anything until you sign in and approve it. The rate-limiting rule above stops anyone from filling `data/` with registrations.
+- **What the app-specific password can reach.** It opens your iCloud Mail, Calendar and Contacts over standard protocols, whatever this server's permissions say. It can't change your Apple Account or reach iCloud Drive or Photos. Treat the NAS and `.env` (`chmod 600`) accordingly, and revoke the password at account.apple.com if either is ever exposed.
+- **Cloudflare sees the traffic.** The tunnel ends TLS at Cloudflare, so mail and calendar contents pass through Cloudflare's network in the clear on the way to the container.
+- **Upstream trust.** You're trusting two small open-source projects with your account. Each build pins them, so nothing changes until a pull request here changes a pin. If your server updates on a schedule, whatever is merged to `main` reaches it, so review Dependabot's pull requests before merging them.
+
+## Upkeep
+
+### Updating Your Server
 
 Every change merged to `main` is tested, then published as `ghcr.io/lukehollenback/icloud-remote-mcp:latest`, which `docker-compose.yml` uses. To update, run this in the project folder, then start a new Claude chat so it picks up any new tools:
 
@@ -240,7 +261,7 @@ Versions before this used the release line `:0.1`. That tag no longer moves, so 
 
 A new icloud-mcp version can add settings or permissions, and new abilities stay off until you list them in `.env`.
 
-## Upgrading What's in the Image
+### Upgrading What's in the Image
 
 This is for changing what the image contains. Your server doesn't need it: it picks up each new build as described in [Updating your server](#updating-your-server).
 
@@ -249,8 +270,13 @@ The bundled tools and base images are pinned to exact versions, so a new one onl
 **1. Find upgrades.** Each week, Dependabot opens pull requests for the base images and the workflow's actions. It doesn't watch icloud-mcp or mcp-auth-proxy, so run the script for those, from a clone of this repo on a machine with Docker. It covers everything in the table:
 
 ```bash
-scripts/upgrade.sh           # report what's out of date
-scripts/upgrade.sh --apply   # write the new versions into the files
+scripts/upgrade.sh
+```
+
+That only reports what's out of date. To write the new versions into the files:
+
+```bash
+scripts/upgrade.sh --apply
 ```
 
 | What | Where it's pinned | How the script finds the newest |
@@ -268,38 +294,7 @@ The script warns, and changes nothing, if a tag now points to a different commit
 
 **4. Merge.** That publishes `:latest` for amd64 and arm64 if the tests pass, and servers on a schedule install it by themselves. If the change needs a new setting or an edit to `docker-compose.yml`, update your server's files before you merge. See [Updating your server](#updating-your-server).
 
-## Security notes
-
-- **Start read-only.** Anyone can email you, and an AI that reads mail can be steered by instructions hidden in a message. Mail read plus mail send is the classic way that turns into data leaving your account. Drafts are a safer middle step than send.
-- **The sign-in page has no lockout.** Use a long random [sign-in password](#sign-in-password). Each guess also costs a bcrypt check. For more protection, add a Cloudflare rate-limiting rule (the free plan includes one) on `/.auth/login` and `/.idp/register`. You can also put Cloudflare Access in front of the browser sign-in paths only, `/.auth/*` and `/.idp/auth*`. Leave `/mcp`, `/.well-known/*`, `/.idp/register` and `/.idp/token` open, because Claude's servers call them without a browser.
-- **Only approve connections you started.** For 10 minutes after you sign in, a new connection request needs only a click on **Authorize**. Before clicking, check that the page says the result goes to `https://claude.ai/...`.
-- **Anyone can register a client.** That's how Claude connects without a client ID, and a registered client still can't do anything until you sign in and approve it. The rate-limiting rule above stops anyone from filling `data/` with registrations.
-- **What the app-specific password can reach.** It opens your iCloud Mail, Calendar and Contacts over standard protocols, whatever this server's permissions say. It can't change your Apple Account or reach iCloud Drive or Photos. Treat the NAS and `.env` (`chmod 600`) accordingly, and revoke the password at account.apple.com if either is ever exposed.
-- **Cloudflare sees the traffic.** The tunnel ends TLS at Cloudflare, so mail and calendar contents pass through Cloudflare's network in the clear on the way to the container.
-- **Upstream trust.** You're trusting two small open-source projects with your account. Each build pins them, so nothing changes until a pull request here changes a pin. If your server updates on a schedule, whatever is merged to `main` reaches it, so review Dependabot's pull requests before merging them.
-
-## Good to know
-
-- **Leave `ICLOUD_MCP_CONFIRM_EFFECTS` off.** mcp-auth-proxy doesn't relay icloud-mcp's confirmation prompts, so any other value makes guarded tools fail.
-- **One Apple Account per container.** For a second account, copy the `icloud` service with its own `container_name`, `env_file` and `data` folder, and add another public hostname for it on the same tunnel.
-- **The tool list is fixed at start.** mcp-auth-proxy reads icloud-mcp's tools once. Changes to permissions need a container restart and a new Claude chat.
-- **iCloud custom domains:** log in with your @icloud.com address (`ICLOUD_MAIL_ADDRESS`) and set `ICLOUD_MAIL_FROM` to send as the custom address.
-- **Server instructions aren't passed on.** icloud-mcp sends usage instructions when a client connects, and mcp-auth-proxy (v2.11.5) relays its tools, prompts and resources but not those. Install the [skill](#6-install-the-skill-recommended) to cover them.
-- **Prompts are passed on.** icloud-mcp's `daily_brief`, `plan_week`, `triage_inbox` and `schedule_meeting` prompts come through. Whether a client shows them depends on the client. `capture_task` needs Reminders, so it doesn't work here.
-
-## Troubleshooting
-
-**`can't write to /data` (or, before v0.1.1, `open /data/secret: permission denied`).** The user the container runs as can't write to `data/`. On Synology, see [pick the user the container runs as](#on-synology-pick-the-user-the-container-runs-as). If an earlier version changed the folder's owner to uid 10001, delete `data/` and create it again.
-
-**`The "abc…" variable is not set` warnings from Compose.** Something in `.env` contains a `$` and isn't in single quotes, usually `PASSWORD_HASH`. Compose is cutting pieces out of it. Quote it as shown in [Sign-in password](#sign-in-password). `docker compose config` should then show no warnings.
-
-**Every password fails at sign-in.** Usually the same unquoted-hash problem. Also check that `PASSWORD` and `PASSWORD_HASH` aren't both set to different things.
-
-**A Synology Container Manager project won't stop** (a blank terminal that never finishes). Refresh the page, or restart Container Manager in Package Center. Or, over SSH in the project folder, run `sudo docker compose down` and remove any leftover network shown by `sudo docker network ls`.
-
-**The connector stops working after a while.** If it went unused for 30 days, its refresh token expired: reconnect it in Claude's connector settings. Otherwise check the container logs and that the tunnel is connected in Cloudflare.
-
-## Development
+### Building It Yourself
 
 ```bash
 docker build -t icloud-remote-mcp:dev .
@@ -307,15 +302,21 @@ docker build -t icloud-remote-mcp:dev .
 
 Pull requests build the image and run the end-to-end test. Pushing to `main` also publishes `:latest` and `:sha-<commit>` for amd64 and arm64.
 
-To move to newer dependencies, see [Upgrading What's in the Image](#upgrading-whats-in-the-image).
+## Good to Know
 
-## Credits
+- **Leave `ICLOUD_MCP_CONFIRM_EFFECTS` off.** mcp-auth-proxy doesn't relay icloud-mcp's confirmation prompts, so any other value makes guarded tools fail.
+- **One Apple Account per container.** For a second account, copy the `icloud` service with its own `container_name`, `env_file` and `data` folder, and add another public hostname for it on the same tunnel.
+- **The tool list is fixed at start.** mcp-auth-proxy reads icloud-mcp's tools once. Changes to permissions need a container restart and a new Claude chat.
+- **iCloud custom domains:** log in with your @icloud.com address (`ICLOUD_MAIL_ADDRESS`) and set `ICLOUD_MAIL_FROM` to send as the custom address.
+- **Server instructions aren't passed on.** icloud-mcp sends usage instructions when a client connects, and mcp-auth-proxy (v2.11.5) relays its tools, prompts and resources but not those. Install the [skill](#step-6-install-the-skill-recommended) to cover them.
+- **Prompts are passed on.** icloud-mcp's `daily_brief`, `plan_week`, `triage_inbox` and `schedule_meeting` prompts come through. Whether a client shows them depends on the client. `capture_task` needs Reminders, so it doesn't work here.
 
-- [icloud-mcp](https://github.com/ThomasCrouzet/icloud-mcp) by Thomas Crouzet. It does the actual iCloud work.
-- [mcp-auth-proxy](https://github.com/sigbit/mcp-auth-proxy) by SigBit Lab. It handles sign-in and HTTP.
+## Troubleshooting
 
-This project is not affiliated with Apple.
-
-## License
-
-MIT. See [LICENSE](LICENSE). The bundled tools are MIT-licensed by their authors; their license files ship in the image under `/usr/share/licenses`.
+| What you see | What to do |
+|---|---|
+| `can't write to /data` (or, before v0.1.1, `open /data/secret: permission denied`) | The user the container runs as can't write to `data/`. On Synology, see [pick the user the container runs as](#on-synology-pick-the-user-the-container-runs-as). If an earlier version changed the folder's owner to uid 10001, delete `data/` and create it again. |
+| `The "abc…" variable is not set` warnings from Compose | Something in `.env` contains a `$` and isn't in single quotes, usually `PASSWORD_HASH`. Compose is cutting pieces out of it. Quote it as shown in [Sign-in password](#sign-in-password). `docker compose config` should then show no warnings. |
+| Every password fails at sign-in | Usually the same unquoted-hash problem. Also check that `PASSWORD` and `PASSWORD_HASH` aren't both set to different things. |
+| A Synology Container Manager project won't stop (a blank terminal that never finishes) | Refresh the page, or restart Container Manager in Package Center. Or, over SSH in the project folder, run `sudo docker compose down` and remove any leftover network shown by `sudo docker network ls`. |
+| The connector stops working after a while | If it went unused for 30 days, its refresh token expired: reconnect it in Claude's connector settings. Otherwise check the container logs and that the tunnel is connected in Cloudflare. |
