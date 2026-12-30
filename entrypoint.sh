@@ -15,7 +15,9 @@ set -eu
 APP_UID=10001
 APP_GID=10001
 DATA_DIR="${DATA_PATH:-/data}"
-BIN="/usr/local/bin/mcp-auth-proxy -- /usr/local/bin/icloud-mcp"
+# tini starts after the switch to the non-root user. As root it couldn't pass on Docker's
+# stop signal: the compose file drops the capability to signal another user's processes.
+BIN="/sbin/tini -- /usr/local/bin/mcp-auth-proxy -- /usr/local/bin/icloud-mcp"
 
 # Users picked from the data folder may not exist in /etc/passwd.
 export HOME=/tmp

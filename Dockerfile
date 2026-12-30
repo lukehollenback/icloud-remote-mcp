@@ -69,7 +69,7 @@ LABEL org.opencontainers.image.title="icloud-remote-mcp" \
       io.github.lukehollenback.icloud-mcp.version="$ICLOUD_MCP_VERSION" \
       io.github.lukehollenback.mcp-auth-proxy.version="$PROXY_VERSION"
 
-# tini: PID 1 that forwards signals and reaps children.
+# tini: PID 1 that forwards signals and reaps children, started by entrypoint.sh.
 # su-exec: drops from root to the data folder's owner, PUID/PGID, or the app user
 # (see entrypoint.sh).
 RUN apk add --no-cache ca-certificates tzdata tini su-exec \
@@ -96,4 +96,7 @@ EXPOSE 8080
 HEALTHCHECK --interval=60s --timeout=10s --start-period=60s --retries=3 \
   CMD wget -q -O /dev/null "http://127.0.0.1${LISTEN}/.well-known/oauth-authorization-server" || exit 1
 
-ENTRYPOINT ["/sbin/tini", "--", "/usr/local/bin/entrypoint.sh"]
+# mcp-auth-proxy shuts down cleanly on SIGINT only.
+STOPSIGNAL SIGINT
+
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
