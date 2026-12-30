@@ -1,6 +1,6 @@
 <div align="center">
   <img src="assets/icon.svg" alt="icloud-remote-mcp logo" width="64" height="64">
-  <h1>icloud-remote-mcp<br><sub>iCloud Calendar, Mail and Contacts for Claude, From Your NAS</sub></h1>
+  <h1>iCloud Remote MCP<br><sub>NAS-hosted iCloud Calendar, Mail and Contacts for Agents</sub></h1>
   <a href="https://github.com/lukehollenback/icloud-remote-mcp/actions/workflows/publish.yml"><img src="https://img.shields.io/github/actions/workflow/status/lukehollenback/icloud-remote-mcp/publish.yml?label=build%20and%20test" alt="Build and test"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/lukehollenback/icloud-remote-mcp" alt="License"></a>
 </div>
