@@ -155,7 +155,7 @@ Reads are the default. Each change needs its own permission in `ICLOUD_MCP_PERMI
 | 2 | `ICLOUD_MCP_READ_ONLY=false`<br>`ICLOUD_MCP_PERMISSIONS=calendar.read,calendar.write,mail.read,mail.drafts`<br>`ICLOUD_MCP_DRAFTS_MAILBOX=Drafts` | Also create and edit events, and save mail drafts for you to send |
 | Later, if ever | add `mail.send` and `ICLOUD_MCP_SMTP_ALLOWED_RECIPIENTS=a@x.com,b@y.com` | Also send, only to listed addresses |
 
-The full list of 29 permissions is in icloud-mcp's [README](https://github.com/ThomasCrouzet/icloud-mcp#permissions). `ICLOUD_MCP_RESOURCE_SCOPES` limits which calendars and mailboxes are visible.
+The full list of 29 permissions is in icloud-mcp's [agent hosts guide](https://github.com/ThomasCrouzet/icloud-mcp/blob/main/docs/agent-hosts.md#permissions-and-tools). `ICLOUD_MCP_RESOURCE_SCOPES` limits which calendars and mailboxes are visible.
 
 ## Configuration
 
@@ -284,7 +284,7 @@ The script warns, and changes nothing, if a tag now points to a different commit
 - **One Apple Account per container.** For a second account, copy the `icloud` service with its own `container_name`, `env_file` and `data` folder, and add another public hostname for it on the same tunnel.
 - **The tool list is fixed at start.** mcp-auth-proxy reads icloud-mcp's tools once. Changes to permissions need a container restart and a new Claude chat.
 - **iCloud custom domains:** log in with your @icloud.com address (`ICLOUD_MAIL_ADDRESS`) and set `ICLOUD_MAIL_FROM` to send as the custom address.
-- **Server instructions aren't passed on.** icloud-mcp sends usage instructions when a client connects, and mcp-auth-proxy (v2.11.1) relays its tools, prompts and resources but not those. Install the [skill](#6-install-the-skill-recommended) to cover them.
+- **Server instructions aren't passed on.** icloud-mcp sends usage instructions when a client connects, and mcp-auth-proxy (v2.11.5) relays its tools, prompts and resources but not those. Install the [skill](#6-install-the-skill-recommended) to cover them.
 - **Prompts are passed on.** icloud-mcp's `daily_brief`, `plan_week`, `triage_inbox` and `schedule_meeting` prompts come through. Whether a client shows them depends on the client. `capture_task` needs Reminders, so it doesn't work here.
 
 ## Troubleshooting
